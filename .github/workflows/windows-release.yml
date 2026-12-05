@@ -5,6 +5,8 @@ name: Windows release (draft)
 # recompiled on the player's PC from their own copy. The draft is published by hand.
 
 on:
+  push:
+    tags: ["v*-base100"]
   workflow_dispatch:
     inputs:
       version:
@@ -52,7 +54,7 @@ jobs:
 
       - name: Package
         run: |
-          python\python.exe -B tools\release\package.py --ref HEAD --version "${{ inputs.version }}" --out dist `
+          python\python.exe -B tools\release\package.py --ref HEAD --version "${{ inputs.version || '0.1.7.1-base100' }}" --out dist `
             --windows-runtime bin\runtime_win64_win32.exe --sdl3 games\toolchain\SDL3.dll
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
@@ -67,8 +69,8 @@ jobs:
           See BACKPORT_1.0.0.md in the archive for what changed. Please don't report problems with this build upstream.
           Shapefarm's own 1.0.5 game fixes are not included: they are part of the game update.
           "@
-          gh release create "${{ inputs.tag }}" --draft --target "${{ github.sha }}" `
+          gh release create "${{ inputs.tag || github.ref_name }}" --draft --target "${{ github.sha }}" `
             --title "Liftoff v0.1.7.1 for Orbitals 1.0.0 (unofficial, Windows)" --notes "$notes" `
-            dist\OrbitalsPCRecomp-${{ inputs.version }}-windows-x64.zip `
-            dist\OrbitalsPCRecomp-${{ inputs.version }}-source.zip `
+            dist\OrbitalsPCRecomp-${{ inputs.version || '0.1.7.1-base100' }}-windows-x64.zip `
+            dist\OrbitalsPCRecomp-${{ inputs.version || '0.1.7.1-base100' }}-source.zip `
             dist\MANIFEST.json dist\SHA256SUMS.txt
