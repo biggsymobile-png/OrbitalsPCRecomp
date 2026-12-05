@@ -69,7 +69,13 @@ jobs:
           See BACKPORT_1.0.0.md in the archive for what changed. Please don't report problems with this build upstream.
           Shapefarm's own 1.0.5 game fixes are not included: they are part of the game update.
           "@
-          gh release create "${{ inputs.tag || 'v0.1.7.1-base100' }}" --draft --target "${{ github.sha }}" `
+          $tag = "${{ inputs.tag || 'v0.1.7.1-base100' }}"
+          # Replace an earlier DRAFT of the same tag (never a published release).
+          $existing = gh release view $tag --json isDraft --jq .isDraft 2>$null
+          if ($existing -eq 'true') { gh release delete $tag --yes; if ($LASTEXITCODE) { exit $LASTEXITCODE } }
+          elseif ($existing -eq 'false') { Write-Error "$tag is already published: choose a new tag."; exit 1 }
+          $global:LASTEXITCODE = 0
+          gh release create $tag --draft --target "${{ github.sha }}" `
             --title "Liftoff v0.1.7.1 for Orbitals 1.0.0 (unofficial, Windows)" --notes "$notes" `
             dist\OrbitalsPCRecomp-${{ inputs.version || '0.1.7.1-base100' }}-windows-x64.zip `
             dist\OrbitalsPCRecomp-${{ inputs.version || '0.1.7.1-base100' }}-source.zip `
