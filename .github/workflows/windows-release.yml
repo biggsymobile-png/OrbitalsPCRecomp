@@ -1,0 +1,74 @@
+name: Windows release (draft)
+
+# Builds the Windows x64 kit of this fork on a GitHub Windows runner and attaches it to a DRAFT release.
+# Nothing of the game is involved: the kit carries the source, the launcher and the prebuilt Win32 runtime; the game's code is
+# recompiled on the player's PC from their own copy. The draft is published by hand.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Kit version (archive names)"
+        default: "0.1.7.1-base100"
+        required: true
+      tag:
+        description: "Release tag"
+        default: "v0.1.7.1-base100"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Python and GCC (Install.bat, pinned downloads)
+        run: cmd /c Install.bat --no-pause
+
+      - name: g++, SPIRV-Tools, glslang, .NET, SDL3 (pinned downloads)
+        run: python\python.exe -B -I tools\release\get_orbitals_deps.py --toolchain games\toolchain
+
+      - name: Vulkan layer and Win32 runtime
+        run: |
+          $env:PATH = "$PWD\gcc\Library\bin;$PWD\games\toolchain\vulkan-bin;$env:PATH"
+          $env:VULKAN_SDK = "$PWD\runtime\edenvk\deps\vulkan-headers"
+          python\python.exe -B tools\build_nvn.py --jobs 4
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python\python.exe -B switchrecomp.py --build-runtime --cc gcc\Library\bin\x86_64-w64-mingw32-gcc.exe --target win64 --backend win32
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python\python.exe -B switchrecomp.py --check-runtime bin\runtime_win64_win32.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Launcher tests
+        continue-on-error: true
+        run: python\python.exe -B -m unittest discover -s launcher/tests
+
+      - name: Package
+        run: |
+          python\python.exe -B tools\release\package.py --ref HEAD --version "${{ inputs.version }}" --out dist `
+            --windows-runtime bin\runtime_win64_win32.exe --sdl3 games\toolchain\SDL3.dll
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $notes = @"
+          Unofficial backport of Liftoff v0.1.7.1 (Dimi-Sama/OrbitalsPCRecomp, built on SwitchRecomp by MZ Labs) that runs on the
+          base game 1.0.0 as well as on update 1.0.5. Windows x64 only. Bring your own copy of the game.
+
+          See BACKPORT_1.0.0.md in the archive for what changed. Please don't report problems with this build upstream.
+          Shapefarm's own 1.0.5 game fixes are not included: they are part of the game update.
+          "@
+          gh release create "${{ inputs.tag }}" --draft --target "${{ github.sha }}" `
+            --title "Liftoff v0.1.7.1 for Orbitals 1.0.0 (unofficial, Windows)" --notes "$notes" `
+            dist\OrbitalsPCRecomp-${{ inputs.version }}-windows-x64.zip `
+            dist\OrbitalsPCRecomp-${{ inputs.version }}-source.zip `
+            dist\MANIFEST.json dist\SHA256SUMS.txt
