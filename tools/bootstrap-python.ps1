@@ -48,7 +48,24 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'The extracted Python 3.14.9 runtime could not start.' }
 
     if ([IO.Directory]::Exists($Destination)) { [IO.Directory]::Delete($Destination, $false) }
-    [IO.Directory]::Move($runtime, $Destination)
+    # Antivirus (Windows Defender) scans the python.exe that just ran and its DLLs and holds them for a few seconds, so an
+    # immediate move fails with "Access ... is denied". Retry for up to 30 s, then copy the folder instead (reading is allowed).
+    $moved = $false
+    for ($attempt = 1; $attempt -le 30 -and !$moved; $attempt++) {
+        try { [IO.Directory]::Move($runtime, $Destination); $moved = $true }
+        catch [System.UnauthorizedAccessException], [System.IO.IOException] {
+            if ($attempt -eq 1) { Write-Host '  Waiting for Windows to release the new Python files (antivirus scan)...' }
+            Start-Sleep -Seconds 1
+        }
+    }
+    if (!$moved) {
+        Write-Host '  Copying Python into place instead.'
+        if ([IO.Directory]::Exists($Destination)) { [IO.Directory]::Delete($Destination, $true) }
+        Copy-Item -LiteralPath $runtime -Destination $Destination -Recurse -Force
+        if (!(Test-Path -LiteralPath (Join-Path $Destination 'python.exe') -PathType Leaf)) {
+            throw 'Python could not be put in place: the folder stayed locked. Add the Liftoff folder to your antivirus exclusions or retry.'
+        }
+    }
 } catch {
     [Console]::Error.WriteLine($_.Exception.Message)
     exit 1
