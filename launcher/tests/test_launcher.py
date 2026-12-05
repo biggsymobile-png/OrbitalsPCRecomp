@@ -35,20 +35,19 @@ def build_fixture(path, build_byte=b"n"):
 
 
 class SupportedGameTest(unittest.TestCase):
-    def test_only_game_update_1_0_5_is_installed(self):
+    def test_base_game_and_update_1_0_5_are_installed(self):
         core.require_supported_game({"main": core.SUPPORTED_MAIN_BUILD + "0" * 32})
-        with self.assertRaisesRegex(core.LauncherError, "version 1.0.0.*1.0.5.*saves.*v0.1.6"):
-            core.require_supported_game({"main": core.BASE_GAME_MAIN_BUILD + "0" * 32})
+        core.require_supported_game({"main": core.BASE_GAME_MAIN_BUILD + "0" * 32})
+        self.assertTrue(core.game_supported({"main": core.BASE_GAME_MAIN_BUILD + "0" * 32}))
         with self.assertRaisesRegex(core.LauncherError, "not supported"):
             core.require_supported_game({"main": "ab" * 32})
-        self.assertFalse(core.game_supported({"main": core.BASE_GAME_MAIN_BUILD + "0" * 32}))
 
-    def test_a_1_0_0_folder_is_refused_before_setup_runs(self):
+    def test_an_unknown_build_is_refused_before_setup_runs(self):
         with tempfile.TemporaryDirectory() as tmp:
             data = build_fixture(Path(tmp) / "dump")
             main = data / "exefs" / "main"
-            main.write_bytes(b"NSO0" + bytes(60) + bytes.fromhex(core.BASE_GAME_MAIN_BUILD) + bytes(16))
-            with self.assertRaisesRegex(core.LauncherError, "1.0.5"):
+            main.write_bytes(b"NSO0" + bytes(60) + bytes.fromhex("ab" * 16) + bytes(16))
+            with self.assertRaisesRegex(core.LauncherError, "not supported"):
                 core.install_from_files(data, Path(tmp) / "games", command=["unused"])
 
 

@@ -66,7 +66,43 @@ const char* orbitals_layout_overlay(void){
    free count +0x5c. Each redirect's target is set to its source (IMC_UI_Default -> IMC_UI_Default): no element is added or removed, so
    the map's structure stays valid for its readers, and Enhanced Input keeps the PC version's contexts at its next rebuild. The game's own
    UI list (MoreporkDeveloperSettings PlatformMappingContexts, user Game.ini) is set to the same PC contexts so the prompts match. */
-enum { EI_PLATFORM_DATA_VTABLE=0x8035b40, EI_COMPLETE_DTOR=0x1684a40, EI_DELETING_DTOR=0x1684af0 };
+/* Per-build addresses (backport fork: 1.0.0 entries from upstream v0.1.6, 1.0.5 entries from v0.1.7). */
+typedef struct { u32 off, w; } BtnSig;
+typedef struct {
+  u8 build[16]; const char* name;
+  u32 ei_vtable, ei_dtor, ei_ddtor;                   /* ei_dtor 0: no destructor check (v0.1.6 had none) */
+  u32 icon_lookup; BtnSig icon_sig[8];
+  u32 icon_prompt; BtnSig prompt_sig[24];
+  u32 ekeys_init, ekey_bottom, ekey_right, ekey_accept, ekey_back, got_accept, got_back; BtnSig ekeys_sig[5];
+} BtnLayout;
+static const BtnLayout btn_layouts[]={
+  { {0x0f,0x8e,0xf5,0x2c,0xf4,0xee,0xe3,0x76,0x28,0xf3,0x66,0xa5,0x39,0xd5,0xd6,0xad}, "1.0.0",
+    0x7fecb38, 0, 0,
+    0x40c5ce0, { {0x40c5ce0,0xd503237f}, {0x40c5ce4,0xa9bc7bfd}, {0x40c5d78,0x52800e0c}, {0x40c5de4,0x5280030a},
+                 {0x40c5dec,0x3940016c}, {0x40c5e10,0xf9400568}, {0x40b2e64,0x94004b9f}, {0x4634a78,0x97ea449a} },
+    0x40c5020, { {0x40c5020,0xd503237f}, {0x40c5024,0xd10243ff}, {0x40c5060,0xaa0203f4}, {0x40c5088,0xf90007f4},
+                 {0x40c5084,0x52800e1a}, {0x40c50e4,0xb9403b08}, {0x40c50e8,0xb9406709}, {0x40c5120,0xf9401b09}, {0x40c5134,0xb9406908},
+                 {0x40c51c4,0xb9402109}, {0x40c51c8,0xb9404d0a}, {0x40c51d4,0xf9402d0a}, {0x40c51d8,0x91014109}, {0x40c51e4,0xb940610a},
+                 {0x40c51ec,0x1200054a}, {0x40c51fc,0xf9400d09}, {0x40c5200,0x52800308}, {0x40c5208,0x39400148}, {0x40c520c,0x71000d1f},
+                 {0x40c5214,0xb940114a}, {0x40c5290,0xf9400548}, {0x40c5294,0xf94007e9}, {0x40c5298,0xf9000128},
+                 {0x40c4ed0,0x94000054} /* call B (0x40d3990, 0x97ffc5a4) checked below */ },
+    0x50dc00, 0x94ec028, 0x94ec040, 0x94ed438, 0x94ed450, 0x8fa4680, 0x8fa4688,
+    { {0x50dc00,0xd503237f}, {0x51188c,0xa9402a88}, {0x511894,0x9110e129}, {0x5118bc,0xa9402a68}, {0x5118c4,0x91114129} } },
+  { {0xd6,0xef,0xcc,0x0a,0x51,0xc1,0xc7,0x92,0xe1,0xa8,0x3d,0x98,0x60,0x77,0xce,0x97}, "1.0.5",
+    0x8035b40, 0x1684a40, 0x1684af0,
+    0x40c8420, { {0x40c8420,0xd503237f}, {0x40c8424,0xa9bc7bfd}, {0x40c84b8,0x52800e0c}, {0x40c8524,0x5280030a},
+                 {0x40c852c,0x3940016c}, {0x40c8550,0xf9400568}, {0x40b3f34,0x9400513b}, {0x4658368,0x97e9c02e} },
+    0x40c7760, { {0x40c7760,0xd503237f}, {0x40c7764,0xd10243ff}, {0x40c77a0,0xaa0203f4}, {0x40c77c8,0xf90007f4},
+                 {0x40c77c4,0x52800e1a}, {0x40c7824,0xb9403b08}, {0x40c7828,0xb9406709}, {0x40c7860,0xf9401b09}, {0x40c7874,0xb9406908},
+                 {0x40c7904,0xb9402109}, {0x40c7908,0xb9404d0a}, {0x40c7914,0xf9402d0a}, {0x40c7918,0x91014109}, {0x40c7924,0xb940610a},
+                 {0x40c792c,0x1200054a}, {0x40c793c,0xf9400d09}, {0x40c7940,0x52800308}, {0x40c7948,0x39400148}, {0x40c794c,0x71000d1f},
+                 {0x40c7954,0xb940114a}, {0x40c79d0,0xf9400548}, {0x40c79d4,0xf94007e9}, {0x40c79d8,0xf9000128},
+                 {0x40c7610,0x94000054} /* call B (0x40d64b0, 0x97ffc4ac) checked below */ },
+    0x50dca0, 0x953c028, 0x953c040, 0x953d438, 0x953d450, 0x8ff8dc0, 0x8ff8dc8,
+    { {0x50dca0,0xd503237f}, {0x51192c,0xa9402a88}, {0x511934,0x9110e129}, {0x51195c,0xa9402a68}, {0x511964,0x91114129} } },
+};
+static const u32 btn_prompt_call_b[][2]={ {0x40d3990,0x97ffc5a4}, {0x40d64b0,0x97ffc4ac} };
+static const BtnLayout* BL; static unsigned BLi;
 static u64 g_ei_vtable;
 int mem_with_range(u64 addr, u64 len, void (*fn)(u64 addr, u64 len, void* ctx), void* ctx);
 int mem_span_ok_locked(u64 addr, u64 size, u32 perm);   /* inside mem_with_range only */
@@ -80,13 +116,11 @@ int mem_span_ok_locked(u64 addr, u64 size, u32 perm);   /* inside mem_with_range
    falls back to the original request when the key has none or a NULL texture (icon_lookup, orbitals_buttons.h). Only the caller's output slot is written. Both callers reach it with a direct bl, which the generated code turns into a direct C call unless codegen.py lists the
    target in DYNAMIC_CALLS: then the call goes through g_disp, where the wrapper sits. The code module says which targets it built
    that way (swr_dynamic_calls); without it the wrapper would never run, so nothing is installed. */
-enum { ICON_LOOKUP=SWR_ORBITALS_ICON_LOOKUP, ICON_CALL_BP=0x40b3f34, ICON_CALL_WIDGET=0x4658368 };
 static void icon_install(const SwrModInfo* mod){
   /* entry pacibsp; stp x29, x30, [sp, #-0x40]!; mov w12, #0x70 (outer element); mov w10, #0x18 (inner element); ldrb w12, [x11]
      (platform key); ldr x8, [x11, #8] (texture); and the two callers' bl */
-  static const struct { u32 off, w; } sig[]={ {ICON_LOOKUP,0xd503237f}, {0x40c8424,0xa9bc7bfd}, {0x40c84b8,0x52800e0c}, {0x40c8524,0x5280030a},
-                                               {0x40c852c,0x3940016c}, {0x40c8550,0xf9400568}, {ICON_CALL_BP,0x9400513b}, {ICON_CALL_WIDGET,0x97e9c02e} };
-  for(unsigned i=0;i<sizeof sig/sizeof sig[0];i++){
+  const BtnSig* sig=BL->icon_sig; const u32 ICON_LOOKUP=BL->icon_lookup;
+  for(unsigned i=0;i<sizeof BL->icon_sig/sizeof BL->icon_sig[0];i++){
     u64 a=mod->base+sig[i].off;
     if(a<g_code_lo || a>=g_code_hi || gr32(a)!=sig[i].w){ LOG("Orbitals: button icons: not applied (icon lookup not found, %x)\n",sig[i].off); return; }
   }
@@ -101,19 +135,9 @@ static void icon_install(const SwrModInfo* mod){
    The title, menus, lobby, settings and co-op prompts reach it via two direct bl instructions. Installed on its own, with its own
    checks: the entry, the arguments it keeps (x2 into x20, then [sp+8]), both strides, the outer map fields, the inner map fields and
    hash mask, the platform compare (cmp w8, #3), the texture load and its store to the pad slot, and the two callers' bl words. */
-enum { ICON_PROMPT=SWR_ORBITALS_ICON_PROMPT, ICON_PROMPT_CALL_A=0x40c7610, ICON_PROMPT_CALL_B=0x40d64b0 };
 static void icon_prompt_install(const SwrModInfo* mod){
-  static const struct { u32 off, w; } sig[]={
-    {ICON_PROMPT,0xd503237f}, {0x40c7764,0xd10243ff},                         /* pacibsp; sub sp, sp, #0x90 */
-    {0x40c77a0,0xaa0203f4}, {0x40c77c8,0xf90007f4},                          /* mov x20, x2; str x20, [sp, #8] */
-    {0x40c77c4,0x52800e1a}, {0x40c7824,0xb9403b08}, {0x40c7828,0xb9406709},  /* mov w26, #0x70; ldr w8, [x24, #0x38]; ldr w9, [x24, #0x64] */
-    {0x40c7860,0xf9401b09}, {0x40c7874,0xb9406908},                          /* ldr x9, [x24, #0x30]; ldr w8, [x8, #0x68] */
-    {0x40c7904,0xb9402109}, {0x40c7908,0xb9404d0a}, {0x40c7914,0xf9402d0a},  /* inner count +0x20, free +0x4c, hash heap +0x58 */
-    {0x40c7918,0x91014109}, {0x40c7924,0xb940610a}, {0x40c792c,0x1200054a},  /* hash inline +0x50, hash size +0x60, and w10, w10, #3 */
-    {0x40c793c,0xf9400d09}, {0x40c7940,0x52800308}, {0x40c7948,0x39400148},  /* inner data +0x18; mov w8, #0x18; ldrb w8, [x10] */
-    {0x40c794c,0x71000d1f}, {0x40c7954,0xb940114a},                          /* cmp w8, #3; ldr w10, [x10, #0x10] */
-    {0x40c79d0,0xf9400548}, {0x40c79d4,0xf94007e9}, {0x40c79d8,0xf9000128},  /* ldr x8, [x10, #8]; ldr x9, [sp, #8]; str x8, [x9] */
-    {ICON_PROMPT_CALL_A,0x94000054}, {ICON_PROMPT_CALL_B,0x97ffc4ac} };
+  BtnSig sig[25]; const u32 ICON_PROMPT=BL->icon_prompt;
+  memcpy(sig,BL->prompt_sig,sizeof BL->prompt_sig); sig[24].off=btn_prompt_call_b[BLi][0]; sig[24].w=btn_prompt_call_b[BLi][1];
   for(unsigned i=0;i<sizeof sig/sizeof sig[0];i++){
     u64 a=mod->base+sig[i].off;
     if(a<g_code_lo || a>=g_code_hi || gr32(a)!=sig[i].w){ LOG("Orbitals: button prompts: not applied (action prompt not found, %x)\n",sig[i].off); return; }
@@ -134,8 +158,13 @@ static void icon_prompt_install(const SwrModInfo* mod){
    button_accept_bottom swaps the two 0x18-byte FKeys (FName, KeyDetails pointer, reference controller) right after the initializer
    returns, on the game's main thread before any other code reads them: each controller stays referenced once, by the other global,
    so the reference counts and the exit-time destructors are unchanged. Every check below must hold or nothing is written. */
-enum { EKEYS_INIT=0x50dca0, EKEY_BOTTOM=0x953c028, EKEY_RIGHT=0x953c040, EKEY_ACCEPT=0x953d438, EKEY_BACK=0x953d450,
-       GOT_ACCEPT=0x8ff8dc0, GOT_BACK=0x8ff8dc8 };
+#define EKEYS_INIT (BL->ekeys_init)
+#define EKEY_BOTTOM (BL->ekey_bottom)
+#define EKEY_RIGHT (BL->ekey_right)
+#define EKEY_ACCEPT (BL->ekey_accept)
+#define EKEY_BACK (BL->ekey_back)
+#define GOT_ACCEPT (BL->got_accept)
+#define GOT_BACK (BL->got_back)
 static GuestFn ekeys_init_orig; static u64 g_main_base;
 static void ekeys_init(CPU* c, u64 entry){
   ekeys_init_orig(c,entry);
@@ -152,9 +181,8 @@ static void ekeys_init(CPU* c, u64 entry){
 static void ekeys_install(const SwrModInfo* mod){
   u64 pc=mod->base+EKEYS_INIT;
   /* pacibsp at the entry; the two copies: ldp x8, x10, [x20]; adrp x9; add x9, x9, #0x438 / ldp x8, x10, [x19]; adrp x9; add x9, x9, #0x450 */
-  static const struct { u32 off, w; } sig[]={ {EKEYS_INIT,0xd503237f}, {0x51192c,0xa9402a88}, {0x511934,0x9110e129},
-                                               {0x51195c,0xa9402a68}, {0x511964,0x91114129} };
-  for(unsigned i=0;i<sizeof sig/sizeof sig[0];i++){
+  const BtnSig* sig=BL->ekeys_sig;
+  for(unsigned i=0;i<sizeof BL->ekeys_sig/sizeof BL->ekeys_sig[0];i++){
     u64 a=mod->base+sig[i].off;
     if(a<g_code_lo || a>=g_code_hi || gr32(a)!=sig[i].w){ LOG("Orbitals: accept on the bottom button: EKeys initializer not found (%x)\n",sig[i].off); return; }
   }
@@ -173,8 +201,8 @@ static void ei_install(const SwrModInfo* mod){
     return;
   }
   ekeys_install(mod);
-  u64 vtable=mod->base+EI_PLATFORM_DATA_VTABLE;
-  if(!guest_span_readable(vtable,16,8) || gr64(vtable)!=EI_COMPLETE_DTOR || gr64(vtable+8)!=EI_DELETING_DTOR){
+  u64 vtable=mod->base+BL->ei_vtable;
+  if(!guest_span_readable(vtable,16,8) || (BL->ei_dtor && (gr64(vtable)!=BL->ei_dtor || gr64(vtable+8)!=BL->ei_ddtor))){
     LOG("Orbitals: accept on the bottom button: input platform data vtable not found\n");
     return;
   }
@@ -184,8 +212,6 @@ static void ei_install(const SwrModInfo* mod){
       (unsigned long long)g_ei_vtable,(unsigned long long)gr64(g_ei_vtable),(unsigned long long)gr64(g_ei_vtable+8),(unsigned long long)g_code_lo,(unsigned long long)g_code_hi);
 }
 
-/* Orbitals game update 1.0.5. */
-static const u8 orbitals_build[16] = {0xd6,0xef,0xcc,0x0a,0x51,0xc1,0xc7,0x92,0xe1,0xa8,0x3d,0x98,0x60,0x77,0xce,0x97};
 
 void orbitals_buttons_ini(const char* k, const char* v){
   if(!strcmp(k,"button_layout")) g_layout= !strcmp(v,"xbox")? 1 : !strcmp(v,"playstation")? 2 : 0;
@@ -194,6 +220,11 @@ void orbitals_buttons_ini(const char* k, const char* v){
 void orbitals_layout_overlay_mounted(int mounted){ g_layout_overlay_mounted=mounted; }
 
 void orbitals_buttons_install(const SwrModInfo* mod){
-  if(strcmp(mod->name,"main") || memcmp(mod->build_id,orbitals_build,sizeof orbitals_build)) return;
-  ei_install(mod);
+  if(strcmp(mod->name,"main")) return;
+  for(unsigned i=0;i<sizeof btn_layouts/sizeof btn_layouts[0];i++)
+    if(!memcmp(mod->build_id,btn_layouts[i].build,sizeof btn_layouts[i].build)){
+      BL=&btn_layouts[i]; BLi=i;
+      LOG("Orbitals: button layout: game %s\n",BL->name);
+      ei_install(mod); return;
+    }
 }

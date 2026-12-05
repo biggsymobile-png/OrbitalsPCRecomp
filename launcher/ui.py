@@ -657,7 +657,7 @@ class Launcher:
         outdated = bool(self.game and outdated_release(self.game))
         unsupported = bool(self.game and not game_supported(self.game.ids))
         if self.game:
-            game_tag = ("GAME", "RUNNING" if self.process else ("1.0.0: INSTALL 1.0.5" if unsupported else "OUTDATED" if outdated else "READY"),
+            game_tag = ("GAME", "RUNNING" if self.process else ("UNSUPPORTED BUILD" if unsupported else "OUTDATED" if outdated else "READY"),
                         PEACH if (outdated or unsupported) and not self.process else CYAN, files)
         else:
             game_tag = ("GAME", "PROBLEM" if self.notice else "NOT INSTALLED", PEACH, files)
@@ -900,7 +900,7 @@ class Launcher:
             self.recompile_game(then=self.play)
             return
         if not game_supported(self.game.ids):
-            answer = dialogs.choose(self.root, "Game 1.0.0 is no longer supported", UNSUPPORTED_GAME_TEXT +
+            answer = dialogs.choose(self.root, "Unsupported game build", UNSUPPORTED_GAME_TEXT +
                                     " It can still start, but this version is not tested any more.", ("Play anyway", "Cancel"))
             if answer != 0:
                 return

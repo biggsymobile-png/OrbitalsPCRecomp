@@ -6,7 +6,7 @@
   "inputs": [
     {
       "id": "game",
-      "label": "Your copy of Orbitals 1.0.5. Choose a .nup containing the base game and its 1.0.5 update, or a folder with the updated exefs and romfs.",
+      "label": "Your copy of Orbitals (base game 1.0.0, or with update 1.0.5). Choose a .nup or a folder with exefs and romfs.",
       "formats": [{ "type": "file", "extensions": ["nup"] }, { "type": "folder" }]
     }
   ],

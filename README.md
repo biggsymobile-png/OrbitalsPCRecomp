@@ -21,7 +21,8 @@ setup downloads Zig. The Linux archive and AppImage support Quick Update from v0
 retry with the same source, destination and compiler to reuse the compiled game. [Changelog](CHANGELOG.md#v0171)
 
 > [!IMPORTANT]
-> **v0.1.7 requires game update 1.0.5.** To keep playing the base game 1.0.0, use v0.1.6.
+> **Unofficial backport fork:** this branch runs v0.1.7.1 on the **base game 1.0.0** as well as on update 1.0.5. See [BACKPORT_1.0.0.md](BACKPORT_1.0.0.md).
+> It is not supported upstream, so please don't file issues about it with Dimi-Sama/OrbitalsPCRecomp.
 >
 > **Upgrading from v0.1.6 or earlier requires one recompilation.** In the new kit, open **Game Files**, select your existing installation
 > if prompted, and choose **Check installed code**. Liftoff keeps your saves, profiles and compatible shader translations. A compatible

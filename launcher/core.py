@@ -263,17 +263,16 @@ def build_ids(exefs):
     return ids
 
 
-# From v0.1.7 Liftoff supports game update 1.0.5 only (one executable build: its hooks, tests and shader caches). The base game
-# 1.0.0 keeps working with OrbitalsPCRecomp v0.1.6; its support stays in the Git history.
+# Backport fork: game update 1.0.5 and the base game 1.0.0 are both supported (1.0.0 hooks restored from upstream v0.1.6).
 SUPPORTED_MAIN_BUILD = "d6efcc0a51c1c792e1a83d986077ce97"
 BASE_GAME_MAIN_BUILD = "0f8ef52cf4eee37628f366a539d5d6ad"
-UNSUPPORTED_GAME_TEXT = ("This is version 1.0.0 of the game. From v0.1.7 Orbitals PC Recomp supports game update 1.0.5 only. Install it "
-                         "from your own copy: a NUP with the base game and the 1.0.5 update, or the folder with both applied. Your saves "
-                         "are kept: they belong to the profile. To keep playing 1.0.0, stay on Orbitals PC Recomp v0.1.6.")
+SUPPORTED_MAIN_BUILDS = (SUPPORTED_MAIN_BUILD, BASE_GAME_MAIN_BUILD)
+UNSUPPORTED_GAME_TEXT = ("This game build is not supported. This build of Orbitals PC Recomp supports the base game 1.0.0 and "
+                         "game update 1.0.5.")
 
 
 def game_supported(ids):
-    return ids.get("main", "")[:32] == SUPPORTED_MAIN_BUILD
+    return ids.get("main", "")[:32] in SUPPORTED_MAIN_BUILDS
 
 
 def check_game_version(exefs):
@@ -290,10 +289,7 @@ def check_game_version(exefs):
 def require_supported_game(ids):
     if game_supported(ids):
         return
-    if ids.get("main", "")[:32] == BASE_GAME_MAIN_BUILD:
-        raise LauncherError(UNSUPPORTED_GAME_TEXT)
-    raise LauncherError("This game build is not supported. Orbitals PC Recomp v0.1.7 needs game update 1.0.5 "
-                        f"(main build {SUPPORTED_MAIN_BUILD.upper()}).")
+    raise LauncherError(UNSUPPORTED_GAME_TEXT + f" (main build {ids.get('main', '')[:32].upper() or 'unknown'}).")
 
 
 def validate_romfs(romfs):
@@ -1201,7 +1197,7 @@ def validate_settings(settings):
 # Only GET https://api.github.com/repos/<owner/name>/releases/latest is made, on demand or at start when the player enables it;
 # with auto-update on, the release's archive for this platform is downloaded, checked against the release's SHA256SUMS.txt and
 # unpacked beside this kit (download_update); the player's game is then recompiled by the new kit (outdated_release).
-UPDATE_REPOSITORY = "Dimi-Sama/OrbitalsPCRecomp"
+UPDATE_REPOSITORY = ""   # backport fork: upstream releases drop 1.0.0, so no automatic updates from there
 RELEASES_URL = f"https://github.com/{UPDATE_REPOSITORY}/releases"
 MANAGED = os.environ.get("RECOMPLAUNCHER") == "1"
 MANAGED_TEXT = "Check for updates in the launcher that installed this copy."

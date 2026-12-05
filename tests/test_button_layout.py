@@ -70,14 +70,35 @@ def prompt_fixture_program(dynamic):
     return prog, [a, b], {BASE: a, BASE + 0x20: b, BASE + PROMPT: p}
 
 
+def runtime_button_layouts():
+    """The runtime's per-build button table (runtime/orbitals_buttons.c), parsed: build hex -> dict."""
+    with open(os.path.join(ROOT, 'runtime', 'orbitals_buttons.c')) as f: src = f.read()
+    table = src[src.index('btn_layouts[]={'):src.index('static const u32 btn_prompt_call_b')]
+    call_b = re.findall(r'\{(0x[0-9a-f]+),(0x[0-9a-f]+)\}', src[src.index('btn_prompt_call_b[][2]={'):].split(';')[0])
+    layouts = {}
+    for i, block in enumerate(re.split(r'\n  \{ \{', table)[1:]):
+        build = bytes(int(x, 16) for x in block[:block.index('}')].split(',')).hex()
+        name = re.search(r'"([0-9.]+)"', block).group(1)
+        body = re.sub(r'/\*.*?\*/', '', block[block.index('",') + 2:], flags=re.S)
+        sigs = [(int(o, 16), int(w, 16)) for o, w in re.findall(r'\{(0x[0-9a-f]+),(0x[0-9a-f]+)\}', body)]
+        nums = [int(x, 0) for x in re.findall(r'(?<![{,])\b(0x[0-9a-f]+|0)\b(?=,)', re.sub(r'\{[^{}]*\}', '', body))]
+        assert len(sigs) == 8 + 24 + 5, (name, len(sigs))
+        layouts[build] = {'name': name, 'icon_lookup': nums[3], 'icon_prompt': nums[4], 'ekeys_init': nums[5],
+                          'icon': sigs[:8], 'prompt': sigs[8:32] + [(int(call_b[i][0], 16), int(call_b[i][1], 16))],
+                          'ekeys': sigs[32:]}
+    return layouts
+
+
 class CodegenDynamicCallTests(unittest.TestCase):
     def test_orbitals_icon_lookup_is_listed_for_the_runtimes_build(self):
         self.assertEqual(codegen.DYNAMIC_CALLS[ORBITALS_MAIN], (ORBITALS_ICON_PROMPT, ORBITALS_ICON_LOOKUP))
-        with open(os.path.join(ROOT, 'runtime', 'orbitals_buttons.c')) as f: src = f.read()
-        build = re.search(r'orbitals_build\[16\] = \{([^}]*)\}', src).group(1)
-        self.assertEqual(bytes(int(x, 16) for x in build.split(',')).hex(), ORBITALS_MAIN)
-        self.assertIn('ICON_LOOKUP=SWR_ORBITALS_ICON_LOOKUP', src)
-        self.assertIn('ICON_PROMPT=SWR_ORBITALS_ICON_PROMPT', src)
+        layouts = runtime_button_layouts()
+        self.assertEqual(sorted(l['name'] for l in layouts.values()), ['1.0.0', '1.0.5'])
+        for build, l in layouts.items():   # each build's wrapped functions are generated as dynamic calls
+            self.assertIn(l['icon_lookup'], codegen.DYNAMIC_CALLS[build], l['name'])
+            self.assertIn(l['icon_prompt'], codegen.DYNAMIC_CALLS[build], l['name'])
+            self.assertEqual(l['icon'][0][0], l['icon_lookup']); self.assertEqual(l['prompt'][0][0], l['icon_prompt'])
+            self.assertEqual(l['ekeys'][0][0], l['ekeys_init'])
 
     def test_both_action_prompt_callers_go_through_the_dispatch_table(self):
         prog, callers, funcs = prompt_fixture_program(True)
@@ -90,32 +111,25 @@ class CodegenDynamicCallTests(unittest.TestCase):
         for f in callers: self.assertIn('F_%X(c' % (BASE + PROMPT), codegen.emit_function(prog, f, funcs))
 
     def test_install_signatures_match_main_bin(self):
-        # Check the runtime's signatures and the two callers of each icon function against 1.0.5.
-        path = os.environ.get('ORBITALS_MAIN_BIN', '')
-        if not os.path.exists(path): self.skipTest('main.bin not available (ORBITALS_MAIN_BIN)')
-        with open(os.path.join(ROOT, 'runtime', 'orbitals_buttons.c')) as f: src = f.read()
-        names = {'ICON_LOOKUP': ORBITALS_ICON_LOOKUP, 'ICON_PROMPT': ORBITALS_ICON_PROMPT,
-                 'ICON_CALL_BP': 0x40b3f34, 'ICON_CALL_WIDGET': 0x4658368,
-                 'ICON_PROMPT_CALL_A': 0x40c7610, 'ICON_PROMPT_CALL_B': 0x40d64b0,
-                 'EKEYS_INIT': 0x50dca0}
-        with open(path, 'rb') as f: img = f.read()
-        for fn, target, min_checks in (('icon_install', ORBITALS_ICON_LOOKUP, 8),
-                                       ('icon_prompt_install', ORBITALS_ICON_PROMPT, 8),
-                                       ('ekeys_install', None, 5)):
-            body = src[src.index('static void %s(' % fn):]
-            table = body[body.index('sig[]={'):body.index('};')]
-            pairs = re.findall(r'\{(0x[0-9a-f]+|[A-Z_]+),\s*(0x[0-9a-f]+)\}', table)
-            self.assertGreaterEqual(len(pairs), min_checks, fn)
-            calls = 0
-            for off, w in pairs:
-                off = names[off] if off in names else int(off, 16)
-                word = struct.unpack_from('<I', img, off)[0]
-                self.assertEqual(word, int(w, 16), '%s %x' % (fn, off))
-                if word >> 26 == 0x25:   # bl: must land on the wrapped function
-                    imm = word & 0x3ffffff
-                    if imm & 0x2000000: imm -= 0x4000000
-                    self.assertEqual(off + imm * 4, target, '%s caller %x' % (fn, off)); calls += 1
-            self.assertEqual(calls, 2 if target else 0, fn)
+        # Check the runtime's signatures and the two callers of each icon function against a decompressed main.
+        # ORBITALS_MAIN_BIN: game 1.0.5; ORBITALS_MAIN_BIN_100: base game 1.0.0.
+        bins = {'1.0.5': os.environ.get('ORBITALS_MAIN_BIN', ''), '1.0.0': os.environ.get('ORBITALS_MAIN_BIN_100', '')}
+        if not any(os.path.exists(p) for p in bins.values()):
+            self.skipTest('main.bin not available (ORBITALS_MAIN_BIN, ORBITALS_MAIN_BIN_100)')
+        for l in runtime_button_layouts().values():
+            path = bins[l['name']]
+            if not os.path.exists(path): continue
+            with open(path, 'rb') as f: img = f.read()
+            for kind, target in (('icon', l['icon_lookup']), ('prompt', l['icon_prompt']), ('ekeys', None)):
+                calls = 0
+                for off, w in l[kind]:
+                    word = struct.unpack_from('<I', img, off)[0]
+                    self.assertEqual(word, w, '%s %s %x' % (l['name'], kind, off))
+                    if word >> 26 == 0x25:   # bl: must land on the wrapped function
+                        imm = word & 0x3ffffff
+                        if imm & 0x2000000: imm -= 0x4000000
+                        self.assertEqual(off + imm * 4, target, '%s %s caller %x' % (l['name'], kind, off)); calls += 1
+                self.assertEqual(calls, 2 if target else 0, (l['name'], kind))
 
     def test_listed_target_goes_through_the_dispatch_table(self):
         prog, caller, funcs = fixture_program(True)
@@ -507,11 +521,12 @@ static void seed(void){
   put64(GOT_ACCEPT,EKEY_ACCEPT); put64(GOT_BACK,EKEY_BACK);
 }
 int main(void){
+  BL=&btn_layouts[LAYOUT]; BLi=LAYOUT;
   g_mem=calloc(1,0xa000000); assert(g_mem);
   g_code_lo=EKEYS_INIT; g_code_hi=0x512000;
   g_disp=calloc((g_code_hi-g_code_lo)/4,sizeof *g_disp); assert(g_disp);
   SwrModInfo mod={0};
-  const u32 sig[][2]={{EKEYS_INIT,0xd503237f},{0x51192c,0xa9402a88},{0x511934,0x9110e129},{0x51195c,0xa9402a68},{0x511964,0x91114129}};
+  u32 sig[5][2]; for(unsigned i=0;i<5;i++){ sig[i][0]=BL->ekeys_sig[i].off; sig[i][1]=BL->ekeys_sig[i].w; }
   for(unsigned i=0;i<5;i++) memcpy(GP(sig[i][0]),&sig[i][1],4);
   g_disp[0]=original; ekeys_install(&mod); assert(g_disp[0]==ekeys_init);
   CPU c={0}; seed(); g_disp[0](&c,EKEYS_INIT);
@@ -542,12 +557,13 @@ int main(void){
         with tempfile.TemporaryDirectory() as d:
             p = os.path.join(d, 't.c'); exe = os.path.join(d, 't')
             with open(p, 'w') as f: f.write(src)
-            result = subprocess.run([cc, '-O1', '-ffunction-sections', '-fdata-sections',
-                                     '-Wl,--gc-sections', '-I', os.path.join(ROOT, 'runtime'),
-                                     p, '-o', exe], capture_output=True, text=True)
-            self.assertEqual(result.returncode, 0, result.stderr)
-            result = subprocess.run([exe], capture_output=True, text=True)
-            self.assertEqual(result.returncode, 0, result.stderr)
+            for layout in (0, 1):   # game 1.0.0, game 1.0.5
+                result = subprocess.run([cc, '-O1', '-ffunction-sections', '-fdata-sections', '-DLAYOUT=%d' % layout,
+                                         '-Wl,--gc-sections', '-I', os.path.join(ROOT, 'runtime'),
+                                         p, '-o', exe], capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                result = subprocess.run([exe], capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, (layout, result.stderr))
 
 
 class ModuleCapabilityTests(unittest.TestCase):
