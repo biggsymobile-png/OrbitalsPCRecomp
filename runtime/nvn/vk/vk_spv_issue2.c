@@ -3,6 +3,7 @@
 #include <string.h>
 
 enum {
+    OP_EXT_INST_IMPORT = 11, OP_EXT_INST = 12, GLSL_FMA = 50,
     OP_MEMORY_MODEL = 14, OP_ENTRY_POINT = 15, OP_CAPABILITY = 17,
     OP_TYPE_VOID = 19, OP_TYPE_INT = 21, OP_TYPE_POINTER = 32, OP_TYPE_FORWARD_POINTER = 39,
     OP_CONSTANT = 43, OP_FUNCTION = 54, OP_FUNCTION_PARAMETER = 55, OP_FUNCTION_END = 56, OP_FUNCTION_CALL = 57,
@@ -29,15 +30,17 @@ static int module_ok(const uint32_t *w, size_t n) {
     return 1;
 }
 
-uint32_t *vkspv_no_contraction(const uint32_t *w, size_t n, size_t *out_n, unsigned *count) {
+uint32_t *vkspv_no_contraction(const uint32_t *w, size_t n, size_t *out_n, unsigned *count, int fma) {
     *count = 0;
     if (!module_ok(w, n)) return NULL;
     uint32_t bound = w[3];
     unsigned char *decorated = calloc(bound, 1);
     if (!decorated) return NULL;
     size_t types = 0;
+    uint32_t glsl = 0;   // the id of the GLSL.std.450 import
     for (size_t i = 5; i < n && !types; i += w[i] >> 16) {
         unsigned op = w[i] & 0xffff, len = w[i] >> 16;
+        if (fma && op == OP_EXT_INST_IMPORT && len >= 6 && !memcmp(&w[i + 2], "GLSL.std.450", 13)) glsl = w[i + 1];
         if (op == OP_DECORATE && len == 3 && w[i + 1] < bound && w[i + 2] == DEC_NO_CONTRACTION)
             decorated[w[i + 1]] = 1;
         if (op >= OP_TYPE_VOID && op <= OP_TYPE_FORWARD_POINTER) types = i;
@@ -51,6 +54,11 @@ uint32_t *vkspv_no_contraction(const uint32_t *w, size_t n, size_t *out_n, unsig
     }
     unsigned added = 0;
     for (size_t i = types; i < n; i += w[i] >> 16) {
+        if (glsl && (w[i] & 0xffff) == OP_EXT_INST && (w[i] >> 16) == 8 && w[i + 3] == glsl && w[i + 4] == GLSL_FMA &&
+            w[i + 2] < bound && !decorated[w[i + 2]]) {
+            decorated[w[i + 2]] = 2;
+            ++added;
+        }
         switch (w[i] & 0xffff) {
         case OP_FNEGATE: case OP_FADD: case OP_FSUB: case OP_FMUL: case OP_FDIV:
             if ((w[i] >> 16) >= 4 && w[i + 2] < bound && !decorated[w[i + 2]]) {
@@ -268,5 +276,69 @@ done:
     free(events);
     free(pointers);
     free(types);
+    return result;
+}
+
+// NVN's SHFL clamps its source lane with 5-bit fields, so a lane from 32 up finds every source out of range and keeps its own value:
+// derivatives become 0 in half of each 64-lane subgroup. AMD's Windows driver offers no 32-lane fragment shaders (#49, #57).
+uint32_t *vkspv_lanes32(const uint32_t *w, size_t n, size_t *out_n, unsigned *count) {
+    enum { OP_VECTOR_EXTRACT_DYNAMIC = 77, OP_COMPOSITE_INSERT = 82, OP_SHIFT_RIGHT_LOGICAL = 194, OP_BITWISE_OR = 197,
+           OP_BITWISE_AND = 199, OP_BALLOT = 339, OP_SHUFFLE = 345, DEC_BUILTIN = 11, BUILTIN_LANE = 41 };
+    *count = 0;
+    if (!module_ok(w, n)) return NULL;
+    uint32_t uint_type = 0, lane = 0;
+    size_t first_function = 0;
+    unsigned found = 0;
+    for (size_t i = 5; i < n; i += w[i] >> 16) {
+        unsigned op = w[i] & 0xffff, len = w[i] >> 16;
+        if (op == OP_DECORATE && len == 4 && w[i + 2] == DEC_BUILTIN && w[i + 3] == BUILTIN_LANE) lane = w[i + 1];
+        if (op == OP_TYPE_INT && len == 4 && w[i + 2] == 32 && !w[i + 3]) uint_type = w[i + 1];
+        if (op == OP_FUNCTION && !first_function) first_function = i;
+        if ((op == OP_LOAD && len >= 4 && lane && w[i + 3] == lane) || (op == OP_SHUFFLE && len == 6) || (op == OP_BALLOT && len == 5)) ++found;
+    }
+    if (!found || !lane || !uint_type || !first_function) return NULL;
+    uint32_t *result = malloc((n + 12u + 20u * found) * sizeof(*result));
+    if (!result) return NULL;
+    memcpy(result, w, first_function * sizeof(*w));
+    size_t pos = first_function;
+    uint32_t bound = w[3];
+    const uint32_t low = bound++, high = bound++, five = bound++;
+    const uint32_t constants[] = {(4u << 16) | OP_CONSTANT, uint_type, low, 31u,
+                                  (4u << 16) | OP_CONSTANT, uint_type, high, ~31u,
+                                  (4u << 16) | OP_CONSTANT, uint_type, five, 5u};
+    memcpy(result + pos, constants, sizeof(constants));
+    pos += 12;
+#define EMIT(...) do { const uint32_t seq_[] = {__VA_ARGS__}; memcpy(result + pos, seq_, sizeof(seq_)); pos += sizeof(seq_) / 4; } while (0)
+    for (size_t i = first_function; i < n; i += w[i] >> 16) {
+        unsigned op = w[i] & 0xffff, len = w[i] >> 16;
+        const uint32_t *a = w + i;
+        if (op == OP_LOAD && len >= 4 && a[3] == lane) {
+            uint32_t raw = bound++;
+            EMIT((4u << 16) | OP_LOAD, a[1], raw, lane,
+                 (5u << 16) | OP_BITWISE_AND, a[1], a[2], raw, low);
+        } else if (op == OP_SHUFFLE && len == 6) {
+            uint32_t raw = bound++, group = bound++, within = bound++, source = bound++;
+            EMIT((4u << 16) | OP_LOAD, uint_type, raw, lane,
+                 (5u << 16) | OP_BITWISE_AND, uint_type, group, raw, high,
+                 (5u << 16) | OP_BITWISE_AND, uint_type, within, a[5], low,
+                 (5u << 16) | OP_BITWISE_OR, uint_type, source, within, group,
+                 (6u << 16) | OP_SHUFFLE, a[1], a[2], a[3], a[4], source);
+        } else if (op == OP_BALLOT && len == 5) {
+            uint32_t all = bound++, raw = bound++, word = bound++, mine = bound++;
+            EMIT((5u << 16) | OP_BALLOT, a[1], all, a[3], a[4],
+                 (4u << 16) | OP_LOAD, uint_type, raw, lane,
+                 (5u << 16) | OP_SHIFT_RIGHT_LOGICAL, uint_type, word, raw, five,
+                 (5u << 16) | OP_VECTOR_EXTRACT_DYNAMIC, uint_type, mine, all, word,
+                 (6u << 16) | OP_COMPOSITE_INSERT, a[1], a[2], mine, all, 0u);
+        } else {
+            memcpy(result + pos, a, len * sizeof(*w));
+            pos += len;
+            continue;
+        }
+        ++*count;
+    }
+#undef EMIT
+    result[3] = bound;
+    *out_n = pos;
     return result;
 }

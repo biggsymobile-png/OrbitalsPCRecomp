@@ -1,7 +1,7 @@
-# Liftoff v0.1.7.1 on Orbitals 1.0.0 (unofficial backport)
+# Liftoff v0.1.7.4 on Orbitals 1.0.0 (unofficial backport)
 
 Upstream Liftoff v0.1.7 and later refuse the base game 1.0.0 (main build `0F8EF52CF4EEE37628F366A539D5D6AD`).
-This branch puts 1.0.0 support back next to 1.0.5 and keeps the rest of v0.1.7.1 unchanged.
+This branch puts 1.0.0 support back next to 1.0.5 and keeps the rest of v0.1.7.4 unchanged.
 
 ## Changes
 

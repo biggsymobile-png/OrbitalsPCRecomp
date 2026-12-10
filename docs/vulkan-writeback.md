@@ -39,6 +39,20 @@ This contribution also fixes snapshot COPY-to-COMPUTE ordering, prepares landing
 |---|---|
 | `NXRT_VK_WB_BASE_DEVICE=1` | device snapshots (default 0) |
 | `NXRT_VK_WB_BASE_DEVICE_FAIL=<n>` | test: every n-th range that could take a device snapshot gets the host one (1 = all) |
+| `NXRT_VK_WB_RING_MB=<64..2048>` | size of the write-back ring, host and device alike (default 256), to compare ([#51](https://github.com/Dimi-Sama/OrbitalsPCRecomp/issues/51)) |
+
+| `NXRT_VK_WB_COALESCE=0` | compare after every dispatch again; by default a range written by several dispatches of a submission is compared once, at its end |
+
+With coalescing (the default) a range's landing is still posted after its first dispatch; later dispatches writing the same address and length
+need no snapshot or landing of their own, and the comparison is recorded when the submission ends or is split. A write-back that takes bytes
+as they are at that point (copy, fill, inline update, whole range) seals the ranges it overlaps, so the next dispatch gets its own plan
+(`vk_wb_core.h`, tested in `tests/test_wb_core.c`). `wb_coalesce per frame: N ranges (X MB) left to an earlier comparison` is logged.
+
+Measured once each on an RTX 5070 Laptop in Secret Gardens with the water gun at its largest arc ([#51](https://github.com/Dimi-Sama/OrbitalsPCRecomp/issues/51)),
+30 FPS mode: 6.8 FPS and 63 ms of GPU time a frame without it, 30.0 FPS and 12 ms with it.
+
+`wb_ring per frame: N dispatch ranges (X MB), D distinct (Y MB); Z without a snapshot (whole range back, W MB); ring R MB, at most P MB in use`
+is logged every 60 frames. Ranges without a snapshot found no room in the ring: the whole range is copied back.
 
 Log lines (every 60 frames when wb_gpu or the switch is on):
 `wb_base per frame: snapshots X MB in host memory, Y MB in device memory, Z ranges given the host snapshot instead of the device one; so far F such (K forced), D device-snapshot write-backs dropped`.

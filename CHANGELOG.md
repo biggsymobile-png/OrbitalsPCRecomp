@@ -2,6 +2,29 @@
 
 The upstream recompiler's own history is in [CHANGELOG.txt](CHANGELOG.txt).
 
+## v0.1.7.4
+
+- AMD GPUs on Windows: fragment shaders that read their quad neighbour (light lines along triangle edges, speckles) now use the quad operations the driver guarantees, as on Intel ([#49](https://github.com/Dimi-Sama/OrbitalsPCRecomp/issues/49), [#57](https://github.com/Dimi-Sama/OrbitalsPCRecomp/issues/57)). Checked on an RX 6750 XT and another AMD card; not validated on an RX 9070 XT. `NXRT_VK_QUAD_SHUFFLE=0/1` forces it off or on.
+- AMD GPUs whose driver cannot run fragment shaders on 32 lanes: shuffles stay inside each 32-lane group instead of reading out of range ([#49](https://github.com/Dimi-Sama/OrbitalsPCRecomp/issues/49)). `NXRT_VK_LANES32=0/1` overrides.
+- Ultrawide: full-screen movies are shown at 16:9 of the same height, so the subtitles, "Hold B" and the loading icon are no longer squeezed ([#8](https://github.com/Dimi-Sama/OrbitalsPCRecomp/issues/8)). Tested at 2560x1080 and 3440x1440; not on a real ultrawide monitor. `NXRT_MOVIE_16X9=0` turns it off.
+- Audio: when the output device stalls and the queue fills up, playback now runs up to 5 % faster until the backlog is gone, instead of staying seconds behind ([#36](https://github.com/Dimi-Sama/OrbitalsPCRecomp/issues/36)). The log line once a second also shows how many frames the device played in the wall time, to spot a device clock that is not 48000 Hz. The cause of a slow device is not known and external DACs are not tested.
+- Quick Update is enough from v0.1.7: the recompiled game code is unchanged.
+
+## v0.1.7.3
+
+- Windows: the game and its code no longer stay locked after Liftoff was run as administrator ([#50](https://github.com/Dimi-Sama/OrbitalsPCRecomp/issues/50)). Setup, updates, save restores and portable data moves build in folders that keep the destination's permissions. An installation already affected can be repaired from an administrator terminal with `icacls "<file>" /reset` on `Orbitals.exe` and `Orbitals_code.dll`, or reinstalled.
+- "Optimize for this processor" works with Clang again: Zig refused the way the processor level was written ([#49](https://github.com/Dimi-Sama/OrbitalsPCRecomp/issues/49)).
+- `launcher.log` says why an operation failed (shader preparation, background jobs, menu actions), with local folders masked. A failed shader preparation only logged `phase=error` ([#56](https://github.com/Dimi-Sama/OrbitalsPCRecomp/issues/56)).
+- A Switch 2 game started without the Vulkan renderer now says to start it from Liftoff or `Play-Orbitals.ps1`, instead of stopping with `svcBreak` ([#48](https://github.com/Dimi-Sama/OrbitalsPCRecomp/issues/48)).
+- Two test switches under General > Diagnostics, off by default: write-back snapshots in video memory ([#11](https://github.com/Dimi-Sama/OrbitalsPCRecomp/issues/11)) and precise multiply-add in shaders ([#15](https://github.com/Dimi-Sama/OrbitalsPCRecomp/issues/15), [#49](https://github.com/Dimi-Sama/OrbitalsPCRecomp/issues/49)). Neither is validated as a fix yet.
+- The frame rate no longer drops with the water gun ([#51](https://github.com/Dimi-Sama/OrbitalsPCRecomp/issues/51)): a range written by several dispatches is compared once per submission, not after each one. One run each on an RTX 5070 Laptop at the largest arc: 6.8 to 30.0 FPS. `NXRT_VK_WB_COALESCE=0` turns it off for diagnosis. Vulkan also logs write-back ring statistics, and `NXRT_VK_WB_RING_MB` sets the ring's size.
+
+## v0.1.7.2
+
+- A complete Orbitals package that a dump marks as a standalone update is now accepted as the game when it carries both ExeFS and RomFS ([#54](https://github.com/Dimi-Sama/OrbitalsPCRecomp/issues/54)). Archive integrity, size and SHA-256 checks are unchanged, and a patch-only update is still refused. The main build ID is checked as soon as `exefs/main` is extracted, so an unsupported build stops before the RomFS is written, and the message names the build found. Orbitals PC Recomp still needs main build D6EFCC0A51C1C792E1A83D986077CE97; another build needs its own validated recompilation.
+- Windows waits up to about 10 s (was 1 s) for antivirus or indexing software to release the freshly built folder before it fails to publish the installation ([#50](https://github.com/Dimi-Sama/OrbitalsPCRecomp/issues/50)). A permanent lock still fails with the staged build and compiler cache kept.
+- Game update 1.0.5 now ships its Vulkan pipeline seed (`tools/nxshader/pipeline_seeds/d6efcc0a….tsv`: shader keys and pipeline states only). A fresh installation makes its 1437 known pipelines on background threads while the game boots, instead of at their first draw. In a 3-minute co-op session with an empty pipeline cache this removed 601 on-the-spot pipeline creations (1.6 s in total, up to 11 ms each) on an RTX laptop ([#55](https://github.com/Dimi-Sama/OrbitalsPCRecomp/issues/55)). Whether this explains the reporter's stutter is not confirmed.
+
 ## v0.1.7.1
 
 - Windows setup checks the destination for permissions, locks and directory rename support before recompiling. Liftoff and RecompLauncher keep the staged game code and compiler cache when finalization fails. Close any apps using the folder and retry with the same source, destination and compiler. [#50](https://github.com/Dimi-Sama/OrbitalsPCRecomp/issues/50)

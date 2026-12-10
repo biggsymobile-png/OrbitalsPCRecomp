@@ -51,6 +51,54 @@ class SupportedGameTest(unittest.TestCase):
                 core.install_from_files(data, Path(tmp) / "games", command=["unused"])
 
 
+class RenameInstallationTest(unittest.TestCase):
+    def locked(self, failures, winerror=5):
+        calls = []
+
+        def rename(path, target):
+            calls.append(target)
+            if len(calls) <= failures:
+                error = PermissionError(winerror, "locked")
+                error.winerror = winerror
+                raise error
+        return calls, rename
+
+    def test_a_lock_that_lasts_several_seconds_is_waited_out(self):
+        calls, rename = self.locked(30)
+        with patch.object(Path, "rename", rename), patch.object(core.time, "sleep") as sleep:
+            core.rename_installation(Path("a"), Path("b"), windows=True)
+        self.assertEqual(len(calls), 31)
+        self.assertEqual(sleep.call_count, 30)
+
+    def test_a_permanent_lock_fails_after_about_ten_seconds(self):
+        calls, rename = self.locked(10 ** 6)
+        with patch.object(Path, "rename", rename), patch.object(core.time, "sleep") as sleep:
+            with self.assertRaises(PermissionError):
+                core.rename_installation(Path("a"), Path("b"), windows=True)
+        self.assertEqual(len(calls), core.RENAME_ATTEMPTS)
+        self.assertLessEqual(sleep.call_count * 0.25, 10)
+
+    def test_other_errors_and_other_systems_are_not_retried(self):
+        for windows, winerror in ((True, 2), (False, 5)):
+            calls, rename = self.locked(10 ** 6, winerror)
+            with patch.object(Path, "rename", rename), patch.object(core.time, "sleep") as sleep:
+                with self.assertRaises(PermissionError):
+                    core.rename_installation(Path("a"), Path("b"), windows=windows)
+            self.assertEqual((len(calls), sleep.call_count), (1, 0))
+
+
+class ShippedPipelineSeedTest(unittest.TestCase):
+    def test_the_supported_build_ships_a_seed_of_plain_pipeline_lines(self):
+        seed = core.REPO / "tools/nxshader/pipeline_seeds" / (core.SUPPORTED_MAIN_BUILD + ".tsv")
+        lines = seed.read_text(encoding="ascii").splitlines()
+        self.assertGreater(len(lines), 1000)
+        for line in lines:
+            fields = line.split("	")
+            self.assertIn((fields[0], len(fields)), (("G", 7), ("C", 2)), line)
+            for field in fields[1:]:
+                self.assertRegex(field, r"^[0-9a-f/:v.f-]+$")
+
+
 class InstallJobsTest(unittest.TestCase):
     def test_jobs_follow_the_usable_processors_and_the_override(self):
         with patch.dict(os.environ, {"ORBITALS_COMPILE_JOBS": ""}):
@@ -610,6 +658,18 @@ class LocalStateTest(unittest.TestCase):
                 core.launch(game, self.profiles)
         self.assertTrue(self.profiles.saves.is_dir())
         self.assertFalse((core.latest_run(self.profiles) / core.EXE).exists())
+
+
+class FailureLogTest(unittest.TestCase):
+    def test_the_reason_is_logged_on_one_line_without_local_folders(self):
+        folder = Path(tempfile.gettempdir()) / "orbitals-private-name"
+        with self.assertLogs(core.LOG, "ERROR") as logs:
+            core.log_failure("shader_preparation_failed",
+                             f"decoding global failed (exit 1):{chr(10)}cannot open {folder / 'cache'}", (folder,), phase="error")
+        self.assertEqual(len(logs.records), 1)
+        line = logs.records[0].getMessage()
+        self.assertIn("phase=error reason=decoding global failed (exit 1): | cannot open <local folder>", line)
+        self.assertNotIn("orbitals-private-name", line)
 
 
 class ReportTest(unittest.TestCase):

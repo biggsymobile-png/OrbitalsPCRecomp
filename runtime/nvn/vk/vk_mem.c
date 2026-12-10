@@ -734,18 +734,28 @@ typedef struct { uint64_t addr, len; VkBuffer buf; vk_alloc mem; const uint8_t *
                  VkBuffer pb; VkDeviceSize po; uint64_t tok; wbp_t plan; uint64_t mask[]; } wb_t;
 // A dispatch's written range, before and after, in a ring of cached memory (kind 3). A storage buffer is written in part: the shader's bytes are the words that differ, and only they reach guest
 // memory, so what the CPU wrote in the same range while the GPU worked stays (nxnative's unified memory has no such copy; Eden's buffer cache keeps the same two apart by the byte)
-enum { WR_SIZE = 256u << 20 };
-static VkBuffer g_wr; static vk_alloc g_wr_mem; static wring_t g_ring = {WR_SIZE}; static int g_wr_state;
-static int wr_init(void) {
-    if (g_wr_state) return g_wr_state > 0;
-    VkBufferCreateInfo bci = {VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, NULL, 0, WR_SIZE, VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_SHARING_MODE_EXCLUSIVE, 0, NULL};
+// The ring's size, host and (wb_base_device) device alike: 256 MB, NXRT_VK_WB_RING_MB=64..2048 to compare. Each GPU-compared range takes
+// about twice its length of host ring until its submission completes; when no room is left the whole range goes back instead (#51)
+enum { WR_DEF = 256u << 20 };
+static VkBuffer g_wr; static vk_alloc g_wr_mem; static wring_t g_ring = {WR_DEF}; static int g_wr_state;
+static int wr_alloc(uint64_t size) {
+    VkBufferCreateInfo bci = {VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, NULL, 0, size, VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_SHARING_MODE_EXCLUSIVE, 0, NULL};
     bci.usage |= VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;   // wb_diff.comp reads the base and writes its records here
-    g_wr_state = -1;
     if (vkCreateBuffer(g_vk.dev, &bci, NULL, &g_wr)) return 0;
     VkMemoryRequirements mr; vkGetBufferMemoryRequirements(g_vk.dev, g_wr, &mr);
     if (vk_alloc_mem(&mr, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT | VK_MEMORY_PROPERTY_HOST_CACHED_BIT, 0, &g_wr_mem) &&
-        vk_alloc_mem(&mr, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, 0, &g_wr_mem)) return 0;
+        vk_alloc_mem(&mr, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, 0, &g_wr_mem)) { vkDestroyBuffer(g_vk.dev, g_wr, NULL); g_wr = VK_NULL_HANDLE; return 0; }
     vkBindBufferMemory(g_vk.dev, g_wr, g_wr_mem.mem, g_wr_mem.off);
+    g_ring.size = size; return 1;
+}
+static int wr_init(void) {
+    if (g_wr_state) return g_wr_state > 0;
+    g_wr_state = -1;
+    int mb = vkc_int("wb_ring_mb", WR_DEF >> 20); mb = mb < 64 ? 64 : mb > 2048 ? 2048 : mb & ~15;
+    if (!wr_alloc((uint64_t)mb << 20)) {
+        if ((uint64_t)mb << 20 == WR_DEF || !wr_alloc(WR_DEF)) return 0;
+        VKRED("wb_ring_mb: no host memory for %d MB: %u MB", mb, WR_DEF >> 20);
+    } else if ((uint64_t)mb << 20 != WR_DEF) VKLOG("wb_ring_mb: write-back ring of %d MB", mb);
     g_wr_state = 1; return 1;
 }
 // Room for n bytes: *at its offset in the ring (vk_wb_core.h: a landing releases up to the oldest plan still held)
@@ -853,6 +863,22 @@ void vkm_wd_counts(uint64_t *ranges, uint64_t *blocks, uint64_t *checked, uint64
 static void wb_land(void *arg);
 static int g_wb_dropped_said;
 static _Atomic uint64_t s_wbb_host, s_wbb_dev, s_wbb_fb, s_wbb_forced, s_wbb_drop;
+// Per interval, recording thread only: dispatch ranges by what happened to them, the ring's fullest point, and the ranges seen again in a frame
+static struct { uint64_t ranges, bytes, distinct, distinct_bytes, none, none_bytes, peak, reused, reused_bytes; } g_wbr;
+static void wbr_note(uint64_t addr, uint64_t len, int planned) {
+    enum { N = 4096 };   // a frame has under 1000 ranges
+    static struct { uint64_t addr, len, frame; } seen[N];
+    g_wbr.ranges++; g_wbr.bytes += len;
+    if (!planned) { g_wbr.none++; g_wbr.none_bytes += len; }
+    uint64_t used = g_ring.head - atomic_load(&g_ring.tail); if (used > g_wbr.peak) g_wbr.peak = used;
+    uint32_t h = (uint32_t)((addr * 0x9E3779B97F4A7C15ull ^ len * 0xC2B2AE3D27D4EB4Full) >> 40);
+    for (int i = 0; i < 8; i++) {
+        uint32_t k = (h + i) & (N - 1);
+        if (seen[k].frame == g_frame + 1) { if (seen[k].addr == addr && seen[k].len == len) return; continue; }
+        seen[k].addr = addr; seen[k].len = len; seen[k].frame = g_frame + 1; break;
+    }
+    g_wbr.distinct++; g_wbr.distinct_bytes += len;
+}
 // A dispatch range's record goes to the completion thread: its plan is no longer held, and its landing releases the ring up to the oldest plan still
 // held (vk_wb_core.h). Its post room was set aside before the shader
 static void wb_post_planned(wb_t *w) {
@@ -888,7 +914,12 @@ static void wd_emit(VkCommandBuffer cb, wb_t *w, VkBuffer bb) {
         vkCmdPushConstants(cb, g_wd_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof pc, pc);
         vkCmdDispatch(cb, (uint32_t)cnt, 1, 1);
     }
-    wb_post_planned(w);
+}
+// The comparison of a planned range, or the copy the CPU compares, into cb
+static VkBuffer g_wrd;   // the device snapshot ring (below)
+static void wb_compare(VkCommandBuffer cb, wb_t *w) {
+    if (w->kind == 5) { wd_emit(cb, w, w->plan.mode == WBP_DEV ? g_wrd : g_wr); return; }
+    VkBufferCopy c = {w->po, w->after_at, w->len}; vkCmdCopyBuffer(cb, w->pb, g_wr, 1, &c);
 }
 // ---------- Snapshots in device memory (NXRT_VK_WB_BASE_DEVICE=1, with NXRT_VK_WB_GPU) ----------
 // A dispatch's snapshot goes to device memory instead of the host ring, where wb_diff.comp reads it: the whole range no longer crosses PCIe twice
@@ -902,7 +933,7 @@ static int wbd_on(void) { static int v = -1; if (v < 0) { v = vkc_int("wb_base_d
 static int wrd_init(void) {
     if (g_wrd_state) return g_wrd_state > 0;
     g_wrd_state = -1;
-    VkBufferCreateInfo bci = {VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, NULL, 0, WR_SIZE, VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_SHARING_MODE_EXCLUSIVE, 0, NULL};
+    VkBufferCreateInfo bci = {VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, NULL, 0, g_ring.size, VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_SHARING_MODE_EXCLUSIVE, 0, NULL};
     if (vkCreateBuffer(g_vk.dev, &bci, NULL, &g_wrd)) { g_wrd = VK_NULL_HANDLE; VKRED("wb_base_device: no buffer for the snapshot ring: snapshots stay in host memory"); return 0; }
     VkMemoryRequirements mr; vkGetBufferMemoryRequirements(g_vk.dev, g_wrd, &mr);
     // vk_alloc_mem takes system memory when device memory is over its budget (sys): such a snapshot would cross PCIe as before. dev: a device-local type
@@ -913,7 +944,7 @@ static int wrd_init(void) {
         if (!bad) vk_free_mem(&g_wrd_mem);
         vkDestroyBuffer(g_vk.dev, g_wrd, NULL); g_wrd = VK_NULL_HANDLE; return 0;
     }
-    g_wrd_state = 1; VKLOG("wb_base_device: dispatch snapshots in device memory (%u MB ring, wb_gpu %d)", (unsigned)(WR_SIZE >> 20), wb_gpu()); return 1;
+    g_wrd_state = 1; VKLOG("wb_base_device: dispatch snapshots in device memory (%u MB ring, wb_gpu %d)", (unsigned)(g_ring.size >> 20), wb_gpu()); return 1;
 }
 static void wbd_fallback(int why) {
     static const char *const say[] = {"", "wb_gpu is 0: the CPU compares", "size or alignment", "no comparison pipeline or device ring",
@@ -965,8 +996,10 @@ static void wb_to_host(VkCommandBuffer cb) {
                    VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT,
                    VK_PIPELINE_STAGE_2_HOST_BIT, VK_ACCESS_2_HOST_READ_BIT);
 }
+static void wb_seal(uint64_t addr, uint64_t len);
 static void gpu_wrote(uint64_t addr, uint64_t len, int batched) {
     if (wb_off()) return;
+    wb_seal(addr, len);
     wblog("rec", addr, len, 4, 0);
     if (wb_skip(addr, len, 1)) return;
     VkBuffer pb; VkDeviceSize po;
@@ -1004,13 +1037,19 @@ static int wb_make(void *ctx, const wbp_t *p) {
     if (!r || !(tok = vks_post_reserve())) { free(r); return 0; }
     r->tok = tok; m->r = r; return 1;
 }
-// A dispatch's range before the shader runs (vk_mem.h). No plan (land NULL): the whole range goes back
+// One comparison per range and submission (vk_wb_core.h, #51: water gun at its largest arc 6.8 -> 30 FPS). NXRT_VK_WB_COALESCE=0 turns it off
+static wbo_t g_wbo;   // the recording thread's
+static void wb_seal(uint64_t addr, uint64_t len) { if (g_wbo.count) wbo_seal(&g_wbo, addr, len); }
+static int wbc_on(void) { static int v = -1; if (v < 0) { v = vkc_int("wb_coalesce", 1); if (v) VKLOG("wb_coalesce: a range written again in a submission is compared once, at its end"); } return v; }
+// A dispatch's range before the shader runs (vk_mem.h). No plan (land NULL): the whole range goes back, unless covered
 int vkm_wb_prepare(vkm_writeback *w) {
     VkBuffer pb; VkDeviceSize po; uint64_t len = w->n;
     VkCommandBuffer cb = vks_cb();
     if (w->land) { wb_plan_drop(w->land); w->land = NULL; }   // planned for an earlier dispatch that posted nothing (its copy is recorded: its room is not rewound)
+    w->covered = 0;
     if (wb_off() || wb_skip(w->a, len, 0)) return 0;
     if (vkc_int("wb_whole", 0) || !cb || !len || !vkm_addr(w->a, len, &pb, &po) || !wr_init()) return 0;
+    if (wbc_on() && wbo_find(&g_wbo, w->a, len, vkm_pool_gen())) { w->covered = 1; return 0; }
     static uint64_t seen; static int every = -1; if (every < 0) every = vkc_int("wb_base_device_fail", 0);
     int gm = wb_gpu(), dev = wbd_on() != 0, gpu_ok = gm && wd_init();
     wbp_in in = {len, po, g_vk.props.limits.minStorageBufferOffsetAlignment, g_vk.props.limits.maxStorageBufferRange, gm, dev, gpu_ok, dev && gpu_ok && wrd_init(), every, &seen};
@@ -1030,9 +1069,22 @@ static void gpu_wrote_base(vkm_writeback *rg, VkCommandBuffer cb) {
     wb_t *w = rg->land; rg->land = NULL;
     wblog("rec", w->addr, w->len, 3, 0);
     (void)wb_skip(w->addr, w->len, 1);   // (counts the bytes; the pool's flags were looked at when the plan was made)
-    if (w->kind == 5) { wd_emit(cb, w, w->plan.mode == WBP_DEV ? g_wrd : g_wr); return; }
-    VkBufferCopy c = {w->po, w->after_at, w->len}; vkCmdCopyBuffer(cb, w->pb, g_wr, 1, &c);
+    // Posted now either way. Deferred, the record stays valid until the comparison is recorded: its landing runs after this submission completes
+    if (wbc_on() && wbo_add(&g_wbo, w->addr, w->len, vkm_pool_gen(), w)) { wb_post_planned(w); return; }
+    wbo_seal(&g_wbo, w->addr, w->len);
+    wb_compare(cb, w);
     wb_post_planned(w);
+}
+void vkm_wb_close(void) {
+    if (!g_wbo.count) return;
+    VkCommandBuffer cb = vks_cb();
+    if (cb) {
+        vk_mem_barrier(cb, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_WRITE_BIT,
+                       VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT);
+        for (int i = 0; i < g_wbo.count; i++) wb_compare(cb, g_wbo.e[i].rec);
+        wb_to_host(cb);
+    } else VKRED("wb_coalesce: %d comparisons with no command buffer", g_wbo.count);
+    g_wbo.count = 0;
 }
 void vkm_gpu_writebacks(vkm_writeback *ranges, int count) {
     VkCommandBuffer cb = vks_cb();
@@ -1041,6 +1093,8 @@ void vkm_gpu_writebacks(vkm_writeback *ranges, int count) {
     vk_mem_barrier(cb, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_WRITE_BIT,
                    VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT);
     for (int i = 0; i < count; i++) {
+        wbr_note(ranges[i].a, ranges[i].n, ranges[i].land != NULL || ranges[i].covered);
+        if (ranges[i].covered) { ranges[i].covered = 0; g_wbr.reused++; g_wbr.reused_bytes += ranges[i].n; (void)wb_skip(ranges[i].a, ranges[i].n, 1); continue; }
         if (ranges[i].land) gpu_wrote_base(&ranges[i], cb);
         else gpu_wrote(ranges[i].a, ranges[i].n, 1);
     }
@@ -1049,6 +1103,7 @@ void vkm_gpu_writebacks(vkm_writeback *ranges, int count) {
 void vkm_wb_drop(vkm_writeback *ranges, int count) { for (int i = 0; i < count; i++) if (ranges[i].land) { wb_plan_drop(ranges[i].land); ranges[i].land = NULL; } }
 // Writes whose bytes the CPU knows (inline uniform updates, fills): the GPU writes the mirror in order, guest memory gets the same bytes at completion
 void vkm_cpu_also(uint64_t addr, uint64_t len, const void *data, int fill, uint32_t value) {
+    wb_seal(addr, len);
     wb_t *w = calloc(1, sizeof *w); w->addr = addr; w->len = len; w->kind = fill ? 2 : 1; w->fill = value;
     if (!fill) { uint8_t *c = malloc((size_t)len); memcpy(c, data, (size_t)len); w->cpu = c; }
     gpu_pending(addr, len, 1);
@@ -1094,6 +1149,11 @@ void vkm_frame_tick(uint64_t frame) {
       if (wbd_on() || wb_gpu()) VKLOG("wb_base per frame: snapshots %.2f MB in host memory, %.2f MB in device memory, %.1f ranges given the host snapshot instead of the device one; so far %llu such (%llu forced), %llu device-snapshot write-backs dropped",
           (h - q0) / 1048576.0 / df, (d - q1) / 1048576.0 / df, (double)(f - q2) / df, (unsigned long long)f, (unsigned long long)atomic_load(&s_wbb_forced), (unsigned long long)atomic_load(&s_wbb_drop));
       q0 = h; q1 = d; q2 = f; }
+    if (g_wbr.ranges) VKLOG("wb_ring per frame: %.1f dispatch ranges (%.1f MB), %.1f distinct (%.1f MB); %.1f without a snapshot (whole range back, %.1f MB); ring %llu MB, at most %.0f MB in use",
+        (double)g_wbr.ranges / df, g_wbr.bytes / 1048576.0 / df, (double)g_wbr.distinct / df, g_wbr.distinct_bytes / 1048576.0 / df,
+        (double)g_wbr.none / df, g_wbr.none_bytes / 1048576.0 / df, (unsigned long long)(g_ring.size >> 20), g_wbr.peak / 1048576.0);
+    if (g_wbr.reused) VKLOG("wb_coalesce per frame: %.1f ranges (%.1f MB) left to an earlier comparison", (double)g_wbr.reused / df, g_wbr.reused_bytes / 1048576.0 / df);
+    memset(&g_wbr, 0, sizeof g_wbr);
     prev = s; prev_frame = frame; t_prev = now;
     { pool_t_ *top[4] = {0}; AcquireSRWLockShared(&g_lk);
       for (int i = 0; i < g_npool; i++) { pool_t_ *q = g_pool[i]; for (int k = 0; k < 4; k++) if (!top[k] || q->up_b > top[k]->up_b) { for (int j = 3; j > k; j--) top[j] = top[j - 1]; top[k] = q; break; } }

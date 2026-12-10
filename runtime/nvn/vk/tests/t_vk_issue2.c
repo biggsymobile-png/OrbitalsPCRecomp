@@ -35,12 +35,32 @@ static int test_no_contraction(void) {
     };
     size_t n;
     unsigned added;
-    uint32_t *out = vkspv_no_contraction(fragment, WORDS(fragment), &n, &added);
+    uint32_t *out = vkspv_no_contraction(fragment, WORDS(fragment), &n, &added, 0);
     CHECK(out && added == 1 && n == WORDS(fragment) + 3);
     CHECK(out[16] == INST(3, DECORATE) && out[17] == 9 && out[18] == 42 && out[19] == INST(3, TYPE_FLOAT));
-    CHECK(!vkspv_no_contraction(out, n, &n, &added) && !added);
+    CHECK(!vkspv_no_contraction(out, n, &n, &added, 0) && !added);
     free(out);
-    CHECK(!vkspv_no_contraction(fragment, WORDS(fragment) - 1, &n, &added) && !added);
+    CHECK(!vkspv_no_contraction(fragment, WORDS(fragment) - 1, &n, &added, 0) && !added);
+    return 0;
+}
+
+static int test_no_contraction_fma(void) {
+    // %2 = OpExtInstImport "GLSL.std.450"; an Fma (50) and a Sqrt (31) of it: only the Fma is decorated, and only when asked
+    const uint32_t shader[] = {
+        0x07230203, 0x00010300, 0, 12, 0,
+        INST(6, 11), 2, 0x4c534c47, 0x6474732e, 0x3035342e, 0,
+        INST(3, TYPE_FLOAT), 1, 32,
+        INST(8, 12), 1, 7, 2, 50, 5, 5, 6,
+        INST(6, 12), 1, 8, 2, 31, 7
+    };
+    size_t n;
+    unsigned added;
+    CHECK(!vkspv_no_contraction(shader, WORDS(shader), &n, &added, 0) && !added);
+    uint32_t *out = vkspv_no_contraction(shader, WORDS(shader), &n, &added, 1);
+    CHECK(out && added == 1 && n == WORDS(shader) + 3);
+    CHECK(out[11] == INST(3, DECORATE) && out[12] == 7 && out[13] == 42);
+    CHECK(!vkspv_no_contraction(out, n, &n, &added, 1) && !added);
+    free(out);
     return 0;
 }
 
@@ -94,6 +114,44 @@ static int test_warp_sync(void) {
     return 0;
 }
 
+static int test_lanes32(void) {
+    // %9 is the lane builtin, %1 uint, %2 uvec4: one load of the lane, one shuffle, one ballot.
+    const uint32_t fragment[] = {
+        0x07230203, 0x00010300, 0, 20, 0,
+        INST(4, DECORATE), 9, 11, 41,
+        INST(4, TYPE_INT), 1, 32, 0,
+        INST(5, FUNCTION), 3, 4, 0, 5,
+        INST(2, LABEL), 6,
+        INST(4, LOAD), 1, 10, 9,
+        INST(6, 345), 1, 11, 7, 10, 10,
+        INST(5, 339), 2, 12, 7, 8,
+        INST(1, RETURN),
+        INST(1, FUNCTION_END)
+    };
+    size_t n;
+    unsigned count;
+    uint32_t *out = vkspv_lanes32(fragment, WORDS(fragment), &n, &count);
+    CHECK(out && count == 3 && out[3] > fragment[3]);
+    CHECK(count_op(out, n, CONSTANT) == 3);
+    CHECK(count_op(out, n, LOAD) == 3);        // the lane for the load, the shuffle and the ballot
+    CHECK(count_op(out, n, 199) == 3);         // OpBitwiseAnd: the load, the shuffle's group and its source
+    CHECK(count_op(out, n, 197) == 1);         // OpBitwiseOr: the shuffle's source
+    CHECK(count_op(out, n, 77) == 1 && count_op(out, n, 82) == 1);   // the ballot word of the lane's group, put first
+    CHECK(count_op(out, n, 345) == 1 && count_op(out, n, 339) == 1);
+    int kept = 0;   // the rewritten results keep their ids, so their users are untouched
+    for (size_t i = 5; i < n; i += out[i] >> 16) {
+        unsigned op = out[i] & 0xffff;
+        if (op == 199 && out[i + 2] == 10) ++kept;
+        if (op == 345 && out[i + 2] == 11 && out[i + 5] != 10) ++kept;
+        if (op == 82 && out[i + 2] == 12) ++kept;
+    }
+    CHECK(kept == 3);
+    free(out);
+    const uint32_t plain[] = {0x07230203, 0x00010300, 0, 4, 0, INST(4, TYPE_INT), 1, 32, 0};
+    CHECK(!vkspv_lanes32(plain, WORDS(plain), &n, &count) && !count);
+    return 0;
+}
+
 int main(void) {
-    return test_no_contraction() || test_warp_sync();
+    return test_no_contraction() || test_no_contraction_fma() || test_warp_sync() || test_lanes32();
 }

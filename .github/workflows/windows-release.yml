@@ -11,11 +11,11 @@ on:
     inputs:
       version:
         description: "Kit version (archive names)"
-        default: "0.1.7.1-base100"
+        default: "0.1.7.4-base100"
         required: true
       tag:
         description: "Release tag"
-        default: "v0.1.7.1-base100"
+        default: "v0.1.7.4-base100"
         required: true
 
 permissions:
@@ -54,7 +54,7 @@ jobs:
 
       - name: Package
         run: |
-          python\python.exe -B tools\release\package.py --ref HEAD --version "${{ inputs.version || '0.1.7.1-base100' }}" --out dist `
+          python\python.exe -B tools\release\package.py --ref HEAD --version "${{ inputs.version || '0.1.7.4-base100' }}" --out dist `
             --windows-runtime bin\runtime_win64_win32.exe --sdl3 games\toolchain\SDL3.dll
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
@@ -69,7 +69,7 @@ jobs:
           See BACKPORT_1.0.0.md in the archive for what changed. Please don't report problems with this build upstream.
           Shapefarm's own 1.0.5 game fixes are not included: they are part of the game update.
           "@
-          $tag = "${{ inputs.tag || 'v0.1.7.1-base100' }}"
+          $tag = "${{ inputs.tag || 'v0.1.7.4-base100' }}"
           # Replace an earlier DRAFT of the same tag (never a published release).
           $existing = gh release view $tag --json isDraft --jq .isDraft 2>$null
           if ($existing -eq 'true') { gh release delete $tag --yes; if ($LASTEXITCODE) { exit $LASTEXITCODE } }
@@ -77,6 +77,6 @@ jobs:
           $global:LASTEXITCODE = 0
           gh release create $tag --draft --target "${{ github.sha }}" `
             --title "Liftoff v0.1.7.1 for Orbitals 1.0.0 (unofficial, Windows)" --notes "$notes" `
-            dist\OrbitalsPCRecomp-${{ inputs.version || '0.1.7.1-base100' }}-windows-x64.zip `
-            dist\OrbitalsPCRecomp-${{ inputs.version || '0.1.7.1-base100' }}-source.zip `
+            dist\OrbitalsPCRecomp-${{ inputs.version || '0.1.7.4-base100' }}-windows-x64.zip `
+            dist\OrbitalsPCRecomp-${{ inputs.version || '0.1.7.4-base100' }}-source.zip `
             dist\MANIFEST.json dist\SHA256SUMS.txt

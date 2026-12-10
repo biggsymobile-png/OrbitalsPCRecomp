@@ -40,6 +40,8 @@ typedef enum {
     VK_NO_CONTRACTION_OFF,
     VK_NO_CONTRACTION_HULL,
     VK_NO_CONTRACTION_GRAPHICS,
+    VK_NO_CONTRACTION_GRAPHICS_FMA,   // NXRT_VK_NO_CONTRACT=3: vertex + fragment, their Fma too
+    VK_NO_CONTRACTION_ALL_FMA,        // NXRT_VK_NO_CONTRACT=4: compute too
 } vk_no_contraction;
 
 typedef struct {
@@ -57,6 +59,7 @@ typedef struct {
     int warp_sync;                            // scoped workaround for the particle sort (vk_shader.c)
     vk_no_contraction no_contraction;         // arithmetic precision workaround for materials and world-space transforms
     VkShaderStageFlags sg32_stages;           // stages eligible for 32 lanes (requiredSubgroupSize), as NVN's: 0 = none
+    int fs_lanes32;                           // fragment shaders rewritten to groups of 32 lanes (vkspv_lanes32)
     int compute32_particle_sort_only;         // RADV NAVI10/NAVI14: other compute shaders keep native subgroups
     VkPipelineShaderStageRequiredSubgroupSizeCreateInfo sg32;   // the chained structure (requiredSubgroupSize 32)
     VkPhysicalDeviceMemoryProperties memp;

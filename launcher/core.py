@@ -25,6 +25,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
 
+from module_build import staging_directory
+
 from . import VERSION, graphics, nup, nup_codec
 from .tasks import Stopped, Task
 
@@ -49,6 +51,7 @@ DEFAULT_SETTINGS = {
     "button_layout": "Nintendo", "gyro": "Off", "gyro_sensitivity_x": 1.5, "gyro_sensitivity_y": 1.5,
     "gyro_button": "Touchpad click", "gyro_button_mode": "Hold to pause", "gyro_calibrate": False,
     "sync_target_fence": False, "completion_wake": False, "fps_unlocked": False,
+    "wb_base_device": False, "precise_fma": False,
 }
 # The in-game FPS counter's corners, in the order of the runtime's SWR_FPS_COUNTER_CORNER (0 to 3) and its fps_counter_corner
 FPS_COUNTER_CORNERS = ("Top left", "Top right", "Bottom left", "Bottom right")
@@ -93,7 +96,7 @@ def stored_path(path, kit):
 def migrate_portable_data(source, destination, kit):
     if os.path.lexists(destination):
         raise LauncherError("The portable data folder already exists. Its contents were kept.")
-    with instance_lock(source), tempfile.TemporaryDirectory(prefix=".portable-", dir=destination.parent) as scratch:
+    with instance_lock(source), staging_directory(destination.parent, ".portable-") as scratch:
         stage = Path(scratch) / "data"
         stage.mkdir()
         with read_local(source, Path("launcher.json")) as file:
@@ -135,6 +138,14 @@ def instance_lock(root):
         except OSError as exc:
             raise LauncherError("The launcher is already open for this data folder.") from exc
         yield
+
+
+def log_failure(event, reason, paths=(), **fields):
+    """An ERROR line that says why, on one line, without user folders or identifiers: players paste launcher.log into issues."""
+    from .reports import scrub   # reports imports this module
+    details = "".join(f" {name}={value}" for name, value in fields.items())
+    lines = scrub(str(reason), paths).splitlines()
+    LOG.error("event=%s%s reason=%s", event, details, " | ".join(lines)[:800])
 
 
 @contextmanager
@@ -289,7 +300,9 @@ def check_game_version(exefs):
 def require_supported_game(ids):
     if game_supported(ids):
         return
-    raise LauncherError(UNSUPPORTED_GAME_TEXT + f" (main build {ids.get('main', '')[:32].upper() or 'unknown'}).")
+    main = ids.get("main", "")[:32]
+    found = f"Found main build {main.upper()}. " if main else ""
+    raise LauncherError(UNSUPPORTED_GAME_TEXT.replace("not supported. ", f"not supported. {found}", 1))
 
 
 def validate_romfs(romfs):
@@ -344,7 +357,14 @@ def installation_root(root):
             code_update.recover(root)
     for name in (EXE, MODULE):
         file = root / name
-        if not file.is_file() or file.stat().st_size == 0:
+        try:
+            info = file.stat()
+        except PermissionError as error:
+            raise LauncherError(f"Windows denies access to {name}. Open a terminal as administrator and run:\n"
+                                f'icacls "{file}" /reset') from error
+        except (FileNotFoundError, NotADirectoryError):
+            info = None
+        if info is None or not stat.S_ISREG(info.st_mode) or info.st_size == 0:
             raise LauncherError(f"{name} is missing or empty.")
     with (root / EXE).open("rb") as file:
         header = file.read(4)
@@ -413,7 +433,7 @@ def repair_installation(root, source):
     from . import code_update
 
     with instance_lock(root / code_update.LOCK), instance_lock(data), \
-            tempfile.TemporaryDirectory(prefix=".reconnect-", dir=data) as work:
+            staging_directory(data, ".reconnect-") as work:
         stage = Path(work)
         for name in missing:
             link_directory(stage / name, targets[name])
@@ -611,7 +631,7 @@ def prepare(source, template, installs, progress):
     installs.mkdir(parents=True, exist_ok=True)
     if shutil.disk_usage(installs).free < total + 64 * 1024 * 1024:
         raise LauncherError(f"Not enough disk space. Free at least {(total / 2**30):.1f} GiB and try again.")
-    with tempfile.TemporaryDirectory(dir=installs, prefix=".preparing-") as scratch:
+    with staging_directory(installs, ".preparing-") as scratch:
         stage = Path(scratch) / "build"
         stage.mkdir()
         complete = 0
@@ -762,7 +782,7 @@ class Profiles:
         files = save_files(self.saves)
         if not files:
             raise LauncherError("This profile has no save yet.")
-        with tempfile.TemporaryDirectory(dir=parent, prefix=".save-") as scratch:
+        with staging_directory(parent, ".save-") as scratch:
             stage = Path(scratch) / "save"
             copy_files(self.saves, stage, files)
             destination = parent / (prefix + "-" + timestamp())
@@ -779,7 +799,7 @@ class Profiles:
         files = save_files(source)
         if not files:
             raise LauncherError("No SwitchRecomp save found in this folder.")
-        with tempfile.TemporaryDirectory(dir=self.directory, prefix=".restore-") as scratch:
+        with staging_directory(self.directory, ".restore-") as scratch:
             stage = Path(scratch) / "save"
             copy_files(source, stage, files)
             previous = self.directory / "backups"
@@ -914,11 +934,17 @@ def launch_options(game, run, cache, settings):
         env["SWR_SYNC_TARGET_FENCE"] = "1"
     if settings["completion_wake"]:
         env["NXRT_VK_COMPLETION_WAKE"] = "1"
+    # AMD tests, off by default: #11 (snapshots in video memory, NVIDIA's default) and #15 / #49 (Fma kept as written)
+    if settings["wb_base_device"]:
+        env["NXRT_VK_WB_BASE_DEVICE"] = "1"
+    if settings["precise_fma"]:
+        env["NXRT_VK_NO_CONTRACT"] = "3"
     # Keep explicit A/B overrides while filtering other runtime variables from launcher sessions.
     for key in ("NXRT_VK_SHARED_VOLATILE", "NXRT_VK_SUBGROUP32", "NXRT_VK_SHADOW_LAZY",
-                "NXRT_VK_WARP_SYNC", "NXRT_VK_NO_CONTRACT", "NXRT_VK_WB_BASE_DEVICE", "NXRT_VK_CB_RELEASE"):
+                "NXRT_VK_WARP_SYNC", "NXRT_VK_NO_CONTRACT", "NXRT_VK_WB_BASE_DEVICE", "NXRT_VK_CB_RELEASE",
+                "NXRT_VK_WB_COALESCE", "NXRT_VK_LANES32", "NXRT_VK_QUAD_SHUFFLE"):
         value = os.environ.get(key)
-        if value in ("0", "1"):
+        if value in ("0", "1") or key == "NXRT_VK_NO_CONTRACT" and value in ("2", "3", "4"):
             env[key] = value
     seed = pipeline_seed(game)
     if seed:
@@ -1152,8 +1178,9 @@ def prepare_shaders(game, profiles, on_progress=lambda event: None, task=None):
         if task.stopped:
             LOG.info("event=shader_preparation_stopped")
             raise Stopped(stopped)
-        LOG.error("event=shader_preparation_failed phase=%s", last.get("phase"))
-        raise LauncherError("Shader preparation stopped: " + str(last.get("error") or error.strip()[-300:] or last.get("phase")))
+        reason = str(last.get("error") or error.strip()[-300:] or f"exit {code}")
+        log_failure("shader_preparation_failed", reason, (game.root, profiles.root), phase=last.get("phase"), exit=code)
+        raise LauncherError("Shader preparation stopped: " + reason)
     LOG.info("event=shader_preparation_done discovered=%s translated=%s cached=%s failed=%s seconds=%s", last.get("discovered"),
              last.get("translated"), last.get("cached"), last.get("failed"), last.get("seconds"))
     return last
@@ -1173,6 +1200,7 @@ def validate_settings(settings):
             or settings.get("wb_gpu") is not None and type(settings["wb_gpu"]) is not bool
             or not isinstance(settings["vibration"], bool)
             or not isinstance(settings["sync_target_fence"], bool) or not isinstance(settings["completion_wake"], bool)
+            or not isinstance(settings["wb_base_device"], bool) or not isinstance(settings["precise_fma"], bool)
             or not isinstance(settings["fps_unlocked"], bool)
             or not isinstance(settings["fps_counter"], bool) or settings["fps_counter_corner"] not in FPS_COUNTER_CORNERS
             or settings["mouse_camera"] is not None and type(settings["mouse_camera"]) is not bool
@@ -1296,7 +1324,7 @@ def download_update(info, parent=None, on_progress=lambda done, total: None, ope
     if not expected or not re.fullmatch(r"[0-9a-f]{64}", expected):
         raise LauncherError(f"SHA256SUMS.txt of {info['latest']} does not list {name}.")
     digest = hashlib.sha256()
-    with tempfile.TemporaryDirectory(prefix=".orbitals-update-", dir=parent) as working:
+    with staging_directory(parent, ".orbitals-update-") as working:
         part = Path(working) / "download.part"
         staging = Path(working) / "unpacking"
         try:
@@ -1601,16 +1629,19 @@ def install_workspace(destination, prefix, identity=None):
             shutil.rmtree(work, ignore_errors=True)
 
 
+RENAME_ATTEMPTS = 40   # 0.25 s apart: about 10 s for antivirus and indexers to release a freshly built folder
+
+
 def rename_installation(source, destination, *, windows=None):
     # Antivirus and indexing software can briefly lock a newly built directory.
     if windows is None:
         windows = WINDOWS
-    for attempt in range(5):
+    for attempt in range(RENAME_ATTEMPTS):
         try:
             source.rename(destination)
             return
         except OSError as error:
-            if not windows or getattr(error, "winerror", None) not in {5, 32, 33} or attempt == 4:
+            if not windows or getattr(error, "winerror", None) not in {5, 32, 33} or attempt == RENAME_ATTEMPTS - 1:
                 raise
             time.sleep(0.25)
 
@@ -1690,7 +1721,7 @@ def extract_install_data(archive, game_data, local, notify, task=None):
         return nup_codec.load_zstd(cache, lambda: notify(NupProgress("Preparing Zstandard")))
 
     notify(NupProgress("Checking the NUP archive"))
-    version = nup.extract_game(archive, game_data, get_zstd, extraction_progress)
+    version = nup.extract_game(archive, game_data, get_zstd, extraction_progress, check_exefs=check_game_version)
     ids = build_ids(game_data / "exefs")
     require_supported_game(ids)
     validate_romfs(game_data / "romfs")

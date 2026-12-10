@@ -103,7 +103,12 @@ def zig_cache():
 
 
 def cc_cmd(cmd):
-    return [cmd[0], 'cc', '-target', ZIG_TARGET, *cmd[1:]] if is_zig(cmd[0]) else list(cmd)
+    if not is_zig(cmd[0]):
+        return list(cmd)
+    # zig names the processor levels x86_64_v3 and refuses GCC's -march=x86-64-v3 ("unknown CPU: 'x86'"). Translated here only,
+    # so the module's recorded options (and the build recipe) stay the same.
+    flags = [flag.replace('x86-64-v', 'x86_64_v') if flag.startswith('-march=x86-64-v') else flag for flag in cmd[1:]]
+    return [cmd[0], 'cc', '-target', ZIG_TARGET, *flags]
 
 
 def cc_env(cc):
@@ -810,7 +815,7 @@ def main():
     objs = compile_all(files, cc, a.O, build, target_win, a.jobs, say, extra,
                        object_cache=a.object_cache, compiler=compiler)
     say('Linking %s ...' % os.path.basename(modout))
-    with tempfile.TemporaryDirectory(dir=outdir, prefix='.recompile-') as work:
+    with module_build.staging_directory(outdir, '.recompile-') as work:
         pending_module = Path(work) / Path(modout).name
         pending_exe = Path(work) / Path(exe).name
         link_module(objs, cc, str(pending_module), target_win, say)
