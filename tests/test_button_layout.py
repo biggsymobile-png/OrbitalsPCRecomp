@@ -547,10 +547,11 @@ int main(void){
     memcpy(GP(sig[i][0]),&sig[i][1],4);
   }
   g_disp[0]=NULL; ekeys_install(&mod); assert(!g_disp[0]);
-  assert(!g_layout && !g_accept_bottom);
-  orbitals_buttons_ini("button_layout","playstation"); assert(g_layout==2);
+  assert(g_layout_auto && g_accept_auto && !g_accept_bottom);   /* default: the prompts follow the controller */
+  orbitals_buttons_ini("button_layout","playstation"); assert(g_layout==2 && !g_layout_auto);
   orbitals_buttons_ini("button_accept_bottom","1"); assert(g_accept_bottom);
   orbitals_buttons_ini("button_layout","nintendo"); assert(!g_layout);
+  orbitals_buttons_ini("button_layout","auto"); assert(g_layout_auto && g_layout==1);
   free(g_disp); free(g_mem); return 0;
 }
 '''

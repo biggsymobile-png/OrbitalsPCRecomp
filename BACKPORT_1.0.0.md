@@ -1,7 +1,7 @@
-# Liftoff v0.1.7.4 on Orbitals 1.0.0 (unofficial backport)
+# Liftoff v0.2.0 on Orbitals 1.0.0 (unofficial backport)
 
 Upstream Liftoff v0.1.7 and later refuse the base game 1.0.0 (main build `0F8EF52CF4EEE37628F366A539D5D6AD`).
-This branch puts 1.0.0 support back next to 1.0.5 and keeps the rest of v0.1.7.4 unchanged.
+This branch puts 1.0.0 support back next to 1.0.5 and keeps the rest of v0.2.0 unchanged.
 
 ## Changes
 
@@ -23,6 +23,14 @@ v0.1.7 still had 1.0.0 code for some features, and it can be used again now that
 
 The other v0.1.7 changes don't depend on the game build: floating-point fidelity, renderer fixes such as the Deep Matter Caves door
 trail, function discovery, Clang, F10, controllers, audio and setup.
+
+## v0.2.0 on 1.0.0
+
+- DLSS, FSR and frame generation work in the Vulkan presenter and don't depend on the game build.
+- The automatic button layout (prompts follow player 1's controller) uses the same per-build table as the fixed layouts.
+- LAN co-op stays 1.0.5-only: its launcher checks the 1.0.5 executable and its hooks were made for that build. On 1.0.0
+  the launcher says so instead of starting a session.
+- Bundled recompiler hints ship for 1.0.5 only. On 1.0.0 setup discovers functions from your executable, as before.
 
 ## Not included
 

@@ -3,40 +3,28 @@
 **Liftoff is a native PC port of *Orbitals* for Windows and Linux / Steam Deck, made by static recompilation.**
 Co-op space adventure, split screen, controllers, the game's own rendering — running natively on Vulkan, built on your PC from your own copy.
 
-**[v0.1.7.4 hotfix](https://github.com/Dimi-Sama/OrbitalsPCRecomp/releases/tag/v0.1.7.4)** · [Getting started](#getting-started) · [Release notes](docs/RELEASE_NOTES_v0.1.7.md) · [RecompLauncher and Quiver](#recomplauncher-and-quiver) · [Public releases](https://github.com/Dimi-Sama/OrbitalsPCRecomp/releases)
+**Experimental LAN co-op (Windows and Linux / SteamOS)** · [Build, connect two PCs and test the Smooth profile](docs/NATIVE_LAN.md). Each PC runs its own copy. Liftoff's **LAN CO-OP** page links two PCs (host or join, the other PC's IPv4 address, a shared key); lobby discovery, synchronised loading and cutscenes and the Smooth profile are in the command-line LAN launcher. RecompLauncher and Quiver do not offer LAN. Ordinary offline and local play keep LAN disabled.
+
+**[Download v0.2.0](https://github.com/Dimi-Sama/OrbitalsPCRecomp/releases/tag/v0.2.0)** · [Getting started](#getting-started) · [Release notes](docs/RELEASE_NOTES_v0.2.0.md) · [RecompLauncher and Quiver](#recomplauncher-and-quiver) · [Public releases](https://github.com/Dimi-Sama/OrbitalsPCRecomp/releases)
 
 [![Get it on RecompLauncher](https://recomplauncher.com/assets/press/launcher/badge-dark.svg)](https://recomplauncher.com/game/orbitalspcrecomp)
 [![Verified developer on RecompStore](https://recompstore.com/assets/press/verified-dark.svg)](https://recompstore.com/dev/dimi-sama)
+[![Listed on PlayPorted](https://playported.com/badge.svg)](https://playported.com/ports/3695-orbitals/)
 
 [![Windows setup](https://img.shields.io/badge/Windows-Setup-0078D4?style=for-the-badge)](#windows)
 [![Linux setup](https://img.shields.io/badge/Linux-Setup-1A9FFF?style=for-the-badge&logo=linux&logoColor=white)](#linux)
 
 Built on [SwitchRecomp by MZ Labs](docs/SWITCH2RECOMP.md).
 
-**Hotfix v0.1.7.4.** Fixes for AMD graphics cards on Windows (light lines and speckles, #49 and #57), ultrawide movies with squeezed
-subtitles (#8) and audio that stays seconds behind after the output device stalls (#36). Quick Update is enough from v0.1.7. [Changelog](CHANGELOG.md#v0174)
+**v0.2.0.** Faster co-op on PC and Steam Deck, experimental LAN co-op, automatic controller prompts, and experimental FSR / DLSS upscaling with frame generation. [What's new](#whats-new-in-020) · [Benchmarks](#performance-benchmarks) · [Changelog](CHANGELOG.md#v020--2026-12-18)
 
-**Hotfix v0.1.7.3.** The water gun no longer drops the frame rate, a Windows installation is no longer left locked after Liftoff ran as
-administrator, and "optimize for this processor" works with Clang. Quick Update is enough from v0.1.7. [Changelog](CHANGELOG.md#v0173)
-
-**Hotfix v0.1.7.2.** Complete standalone NUP packages are accepted, a locked staged installation is waited for up to about 10 s before
-Windows setup gives up, and game update 1.0.5 ships its Vulkan pipeline seed so a fresh install builds its known pipelines while the game
-boots. [Changelog](CHANGELOG.md#v0172)
-
-**Linux hotfix v0.1.7.1.** Easy Setup and Liftoff install .NET 10 and SPIRV-Tools locally without `sudo`. If GCC is unavailable,
-setup downloads Zig. The Linux archive and AppImage support Quick Update from v0.1.7 with compatible game code, saves and shader caches.
-[Download the Linux hotfix](https://github.com/Dimi-Sama/OrbitalsPCRecomp/releases/tag/v0.1.7.1).
-
-**Windows hotfix v0.1.7.1.** Setup checks write access, renames and junction support before recompiling. If finalization fails,
-retry with the same source, destination and compiler to reuse the compiled game. [Changelog](CHANGELOG.md#v0171)
+**v0.1.7.5.** Fixed the shutdown after minimizing the game for a few minutes (#64) and removed the Esc shortcut for quitting. [Changelog](CHANGELOG.md#v0175)
 
 > [!IMPORTANT]
-> **Unofficial backport fork:** this branch runs v0.1.7.4 on the **base game 1.0.0** as well as on update 1.0.5. See [BACKPORT_1.0.0.md](BACKPORT_1.0.0.md).
-> It is not supported upstream, so please don't file issues about it with Dimi-Sama/OrbitalsPCRecomp.
+> **Unofficial backport fork:** this branch runs v0.2.0 on the **base game 1.0.0** as well as on update 1.0.5. LAN co-op still needs 1.0.5.
+> See [BACKPORT_1.0.0.md](BACKPORT_1.0.0.md). It is not supported upstream, so please don't file issues about it with Dimi-Sama/OrbitalsPCRecomp.
 >
-> **Upgrading from v0.1.6 or earlier requires one recompilation.** In the new kit, open **Game Files**, select your existing installation
-> if prompted, and choose **Check installed code**. Liftoff keeps your saves, profiles and compatible shader translations. A compatible
-> module from a v0.1.7 test build can qualify for **Quick update**. A full rebuild usually takes 20–60 minutes, or up to 90 minutes on Steam Deck.
+> **Updating from v0.1.7.x to v0.2.0 requires one recompilation.** Open your existing installation in Liftoff and choose **Recompilation required** when prompted. Liftoff keeps your saves, profiles, settings and compatible shader caches. [How to update](docs/RELEASE_NOTES_v0.2.0.md#how-to-update)
 
 ![Two players in split screen outside the ship, the rainbow curtain behind the bay](docs/images/game-space-coop.jpg)
 
@@ -45,6 +33,49 @@ retry with the same source, destination and compiler to reuse the compiled game.
 > obtained copy of the game; everything specific to it is generated on your PC from your copy. "Nintendo Switch 2" and "Orbitals" are
 > trademarks of their respective owners, used here only to say what this software is compatible with. The screenshots below show the
 > game running with this project; the game's art belongs to its owners.
+
+## What's new in 0.2.0
+
+- **Faster.** The same two-player co-op scene runs at 54.3 FPS on 0.1.7.5 and 63.7 FPS on 0.2.0 on an RTX 5070 Laptop (+17 %, 540p, unlimited), with 71 % higher 1 % lows. On the Steam Deck at 15 W it gains 16 to 30 %, and the 1 % lows in the Deep Matter Caves rise by 84 %. The Steam Deck still dips below 30 FPS in heavy co-op scenes. [Benchmarks](#performance-benchmarks)
+- **Recompiling is faster with Clang.** Clang (Zig) is the default compiler for the game code and compiles 40 % faster than GCC did; the complete installation takes about the same time as before (about 25 minutes on a recent laptop). **Optimize now** on the title screen replaces a manual step.
+- **Controllers follow your pad.** The prompts follow player 1's controller (PlayStation, Xbox, Nintendo). A more natural keyboard and mouse layout. Hold L + R + Plus + Minus for 3 seconds to quit with a controller.
+- **FSR temporal and DLSS (experimental).** Rebuild the picture from the game's depth and motion, with Quality / Balanced / Performance. Switch them live in F10. Setup downloads AMD's and NVIDIA's files from their own repositories, offers them when you pick FSR or DLSS without them, and builds FSR 4 for Linux on your PC. [Upscaling guide](docs/UPSCALING_AND_FRAME_GENERATION.md)
+- **Frame generation (experimental).** AMD or NVIDIA on Windows, Liftoff's own interpolation on any GPU. The FPS counter counts the pictures it shows.
+- **LAN co-op (experimental, Windows and Linux / SteamOS).** Two PCs, one copy of the game each. **Liftoff's LAN CO-OP page** links them: Host or Join, the other PC's private IPv4 address and a shared session key, then Play Local on both title screens and the game's own lobby shows Play Online. **The command-line LAN launcher** (`tools/native_lan`) adds lobby discovery with a pairing code, synchronised loading and story cutscenes, the Smooth frame profile and 16:10 output. Neither starts from RecompLauncher or Quiver. [Build, connect two PCs and test the Smooth profile](docs/NATIVE_LAN.md).
+  In [MoHazemZ's two-PC Windows test](docs/LAN_WORLD_WAIT.md#two-pc-test-on-windows), the opening cutscene started together and the desktop returned to the launcher after the host left the game.
+- **Linux and Steam Deck.** The F10 menu has the same rows as on Windows, FSR 4 is built on your PC from AMD's own library, Liftoff's own frame interpolation runs on any GPU, and the half-second freezes the Steam Deck had when a co-op area loaded are fixed.
+- **Two advanced switches.** **Settings → General → Diagnostics** can turn off the new colour compression formats (DCC) and the barrier-saving render passes, for a driver that dislikes them. Both are on by default.
+
+[Release notes](docs/RELEASE_NOTES_v0.2.0.md) · [Known issues](KNOWN_ISSUES.md)
+
+## Performance benchmarks
+
+The same two-player co-op scenes on v0.1.7.5 and v0.2.0, each installed from scratch through its own launcher and run in turn. Higher is better.
+
+| Configuration / Scene | v0.1.7.5 | v0.2.0 | Improvement |
+|---|---|---|---|
+| RTX 5070 Laptop — Co-op Unlimited | 54.3 FPS | 63.7 FPS | **+17 %** |
+| Steam Deck — Co-op Unlimited | 22.0 FPS | 28.5 FPS | **+30 %** |
+| Steam Deck — Co-op 30 FPS cap | 22.4 FPS | 27.5 FPS | **+23 %** |
+| Steam Deck — Deep Matter Caves (30 FPS cap) | 25.2 FPS | 29.2 FPS | **+16 %** |
+
+![Average frame rate, v0.1.7.5 and v0.2.0](docs/images/benchmark-fps.svg)
+
+The slowest frames improve even more, which is what you feel as hitches:
+
+![1 % low frame rate, v0.1.7.5 and v0.2.0](docs/images/benchmark-lows.svg)
+
+- **+71 % on the 1 % lows of the laptop** (29.5 to 50.6 FPS). The 99th percentile frame time drops from 32.8 to 18.9 ms, and frames slower than 20 ms from 16.7 % to 0.3 %.
+- **The 1 % lows nearly double in The Deep Matter Caves on the Steam Deck** (9.5 to 17.4 FPS, +84 %, three runs of each version), and the Deck's co-op 1 % lows rise by 51 to 54 %.
+- **The Steam Deck gains were measured at 15 W with automatic clocks.** No power limit and no frequency was changed.
+- **Clang compiles the game code 40 % faster** (761 s against 1,276 s), and **the complete installation takes about the same time**: 24 min 51 s against 24 min 48 s on the same laptop, because the recompiled code that makes the game faster takes longer to generate.
+
+**Test conditions.** Game update 1.0.5. Laptop: i7-14650HX, RTX 5070 Laptop, 32 GB, Windows 11, **540p internal 3D resolution**, frame rate unlocked, three runs of each version. Steam Deck: OLED, SteamOS, handheld, 540p internal 3D resolution, **15 W with automatic clocks**, interleaved runs with the order swapped each round. *Unlimited* is the launcher's "Unlocked frame rate (benchmark)" mode; *30 FPS cap* is the game's own pacing. Shader caches were warm. FSR, DLSS, frame generation and LAN were off. The charts and every figure come from these measurements only.
+
+> [!NOTE]
+> **The Steam Deck does not hold 30 FPS everywhere.** Menus, cutscenes and lighter areas do, and the Deep Matter Caves come close (29.2 FPS on average over three runs, with about 44 % of the frames slower than 33 ms and a wide spread from run to run). Heavy co-op scenes such as the hub route and the Secret Gardens still run at 25 to 28 FPS.
+
+Measurements on an RTX 5080 and an RX 9070 XT will be added here once they have been made on both versions. Until then they are listed as "not measured" in [the full benchmark report](docs/PERFORMANCE_v0.2.0.md), which also gives the frame-time percentiles, memory use, startup, cold-cache runs and the installation times step by step.
 
 ## What's new in 0.1.7
 
@@ -65,8 +96,6 @@ retry with the same source, destination and compiler to reuse the compiled game.
   [External launcher setup](#recomplauncher-and-quiver)
 - **Installation and saves.** Liftoff previews NUP contents, accepts metadata between the contents table and the file data, and shows the real save date.
   [Release notes and credits](docs/RELEASE_NOTES_v0.1.7.md)
-
-Temporal FSR, DLSS and frame generation are planned for a future version.
 
 ## What was new in 0.1.6
 
@@ -125,6 +154,8 @@ The Debian launcher and native runtime checks used synthetic game data. [Known i
 
 ## Community credits
 
+- **[MoHazemZ](https://github.com/MoHazemZ)** built the experimental LAN co-op for two Windows PCs, including Smooth frame pacing, lobby discovery, and synchronised loading and story cutscenes.
+  [Issue #67](https://github.com/Dimi-Sama/OrbitalsPCRecomp/issues/67) · [PR #70](https://github.com/Dimi-Sama/OrbitalsPCRecomp/pull/70) · [PR #71](https://github.com/Dimi-Sama/OrbitalsPCRecomp/pull/71)
 - **Vinicius Stanula (`ViniciusStanula`)** contributed the launcher refresh, controller navigation, high-DPI support and settings improvements.
   [PR #3](https://github.com/Dimi-Sama/OrbitalsPCRecomp/pull/3)
 - **Leonardo Zerpa (`leonardozerpa2497`)** contributed the TV resolution hook and launcher setting that underpin native ultrawide, the
@@ -160,6 +191,11 @@ The Debian launcher and native runtime checks used synthetic game data. [Known i
 - **`Gustavoxmv`**, **`ShayneVi`**, **`Kendoismebutmaybenot`**, **`gsorrelm`**, **`slimx`**, **`rodrigeoBR`**, **`xxpenetratorxx12-source55`** and **`nyle1910`** reported problems
   with the reactor cassette mission, controllers, performance, the grappling hook, shader preparation, NUP installations and audio. The full list is in the
   [v0.1.7 release notes](docs/RELEASE_NOTES_v0.1.7.md#credits).
+- **`pherrymason`** proposed the compilation speed-ups that became the largest-files-first recompilation and the parallel NUP extraction.
+  [Issue #62](https://github.com/Dimi-Sama/OrbitalsPCRecomp/issues/62) · [Issue #63](https://github.com/Dimi-Sama/OrbitalsPCRecomp/issues/63)
+- **`lynxsenpai`** reported the Intel crash that led to the pipeline cache fix. [Issue #65](https://github.com/Dimi-Sama/OrbitalsPCRecomp/issues/65)
+- **`auz466`** wrote [fsr4up-vk](https://github.com/auz466/fsr4up-vk) (MIT), the native Linux Vulkan port of FSR 4 that Liftoff builds on your PC from AMD's own DLL. **AMD** (FidelityFX SDK, MIT) and **NVIDIA** (Streamline, DLSS, NGX) make the upscalers and frame generation that Liftoff downloads from their repositories.
+- The testers who ran the release candidates and sent bug reports and frame-rate data on AMD, NVIDIA and Steam Deck made the performance and upscaler fixes of 0.2.0 possible.
 
 [Release notes for v0.1.7](docs/RELEASE_NOTES_v0.1.7.md) · [v0.1.6](docs/RELEASE_NOTES_v0.1.6.md) · [v0.1.5](docs/RELEASE_NOTES_v0.1.5.md).
 
@@ -214,6 +250,19 @@ installing from a `.nup`. Liftoff lets you choose the installation folder. [Laun
 
 To update an installation you already have, open the new kit and follow [Updating an installation](launcher/README.md#updating-an-installation).
 
+**Updating to v0.2.0 from v0.1.7.x.** The generated game code changed, so the title screen shows **Recompilation required** instead of **Quick update**: choose it once and let it finish. Saves, profiles, settings and shader translations are kept. A complete recompilation took about 25 minutes on an i7-14650HX laptop with 16 compiler jobs, and takes longer on smaller PCs and on a Steam Deck. After the update run **Prepare shaders** once (about 14 minutes on that laptop). Liftoff picks the number of compiler jobs from your processors and free RAM, and new compilers wait while less than 1.5 GB of RAM is free. `ORBITALS_COMPILE_JOBS=<1-64>` sets it by hand.
+
+**Recommended configurations.**
+
+| | Minimum | Recommended |
+|---|---|---|
+| PC | 16 GB of RAM, a Vulkan 1.3 GPU, Windows 10/11 x64 or Linux x64 | 32 GB of RAM and many cores for a fast recompilation (16 compiler jobs; with 16 GB Liftoff uses fewer) |
+| Disk | about 6 GB for the build, plus about 4 GB for the shader cache | an SSD |
+| Graphics | a 3D resolution your GPU holds: lower it in Settings if co-op is slow | an RTX 5070 Laptop runs the heaviest measured co-op scene at 63.7 FPS at 540p |
+| Steam Deck | Desktop Mode for setup, the **Performance** preset (measured on the OLED model) | 15 W, automatic clocks |
+
+These are the configurations this project was measured on, not guarantees. Reports from other hardware are welcome.
+
 ### Windows
 
 1. Extract the Windows x64 ZIP for your version into an empty folder. [Public releases](https://github.com/Dimi-Sama/OrbitalsPCRecomp/releases)
@@ -240,8 +289,9 @@ when GCC is unavailable. Downloads are reused across launcher updates. [Linux bu
 ### Steam Deck
 
 Open the Linux kit in Desktop Mode. Setup uses the included runtime and downloads Zig when needed to compile your copy. You can also reuse
-a compatible module. The **Performance** preset uses 720p internal 3D, and **3D resolution** can be changed in F10. Demanding co-op scenes can run below 30 FPS.
-[Steam Deck build guide](BUILDING.md#linux--steam-deck)
+a compatible module. The **Performance** preset uses 720p internal 3D, and **3D resolution** can be changed in F10. v0.2.0 runs the heaviest co-op scenes at about 25 to
+28 FPS at 15 W, and holds 30 FPS in lighter areas and cutscenes: demanding co-op scenes can still run below 30 FPS.
+[Steam Deck build guide](BUILDING.md#linux--steam-deck) · [Performance benchmarks](#performance-benchmarks)
 
 ## RecompLauncher and Quiver
 
@@ -249,7 +299,9 @@ a compatible module. The **Performance** preset uses 720p internal 3D, and **3D 
 **Prepare the shaders**. Easy Setup reuses an installed module when it is compatible. [RecompLauncher setup](launcher/README.md#external-launchers)
 
 **Quiver.** With a version that reads the kit's play manifest, **Play** opens Liftoff when setup is needed. Pick your compiler there.
-After setup, **Play** starts the selected installation. Both frontends can pass a controller layout for that session.
+After setup, **Play** starts the selected installation. Both frontends can pass a controller layout, the upscaler and a few graphics settings for that session.
+
+**LAN co-op is not available from RecompLauncher or Quiver.** Their manifest has no LAN setting and they start the game without a LAN session. Use Liftoff's **LAN CO-OP** page on both PCs ([guide](docs/NATIVE_LAN.md)).
 [Quiver setup](launcher/README.md#external-launchers)
 
 ## Status
@@ -259,12 +311,15 @@ After setup, **Play** starts the selected installation. Both frontends can pass 
 | Menus, opening film, cutscenes, saves | yes | yes | yes |
 | Local co-op (2 players, split screen) | yes | yes | yes |
 | Controllers (XInput / SDL), keyboard and mouse | yes | yes | yes (Steam Deck controls) |
-| 30 FPS, the game's own pacing | yes | yes | below 30 in co-op |
+| 30 FPS, the game's own pacing | yes | yes | below 30 in heavy co-op scenes |
 | 60 FPS mode | **experimental** | **experimental** | not recommended |
-| Online / LAN play | no | no | no |
+| FSR / DLSS temporal upscaling, frame generation | experimental | experimental (FSR, Liftoff's own interpolation) | experimental (FSR, Liftoff's own interpolation) |
+| LAN co-op between two PCs (Liftoff only, not RecompLauncher or Quiver) | experimental | experimental | experimental |
+| Online play | no | no | no |
 
-Performance varies by scene, hardware and settings. In a scripted 1080p co-op test on an RTX 5070 Laptop GPU, the median increased from
-54.7 to 58.8 FPS. On Steam Deck, demanding co-op in Desktop Mode can dip below 30 FPS and still have audio gaps.
+Performance varies by scene, hardware and settings. In v0.2.0's scripted co-op scene an RTX 5070 Laptop runs at 63.7 FPS at 540p with the frame rate
+unlocked (54.3 FPS on v0.1.7.5), and a Steam Deck at 15 W reaches 27.5 to 29.2 FPS under the game's 30 FPS cap
+([benchmarks](#performance-benchmarks)). Demanding co-op on the Steam Deck can still dip below 30 FPS and have audio gaps.
 
 [Rendering checks by GPU](GRAPHICS_ACCURACY.md)
 
@@ -293,6 +348,8 @@ window mode, 3D resolution, volume, keyboard player, mouse camera and vibration 
 | Upscale filter | SETTINGS → GRAPHICS or F10 → Upscaling filter | Standard, Sharp, or FSR 1 EASU when the picture is enlarged |
 | Keyboard player, volume | `keyboard_player=1|2`, `SWR_AUDIO_VOLUME=0..100` | |
 | GPU write-back comparison | SETTINGS → GENERAL → Diagnostics | On compares write-backs on the GPU. Off compares them on the CPU. |
+| Temporal upscaler, quality, frame generation | SETTINGS → GRAPHICS, F10 | FSR temporal or DLSS with Quality / Balanced / Performance, experimental ([guide](docs/UPSCALING_AND_FRAME_GENERATION.md)) |
+| Colour compression formats (DCC), render-pass barriers | SETTINGS → GENERAL → Diagnostics, `NXRT_VK_DCC_LIST=0`, `NXRT_VK_PASS_BARRIER=1` | Advanced, both optimizations are on by default; the switches turn them off one by one |
 
 For native ultrawide, select the matching **Window size** or use **Borderless** on an ultrawide display. Some menus and videos retain
 their 16:9 framing. [Graphics settings](GRAPHICS_SETTINGS.md)
@@ -300,7 +357,7 @@ their 16:9 framing. [Graphics settings](GRAPHICS_SETTINGS.md)
 Renderer switches for troubleshooting (all off unless stated): `NXRT_VK_DEVICE=<index or name>` picks the GPU,
 `NXRT_VK_QUAD_SHUFFLE=0|1` (default on for Intel only), `NXRT_VK_SUBGROUP32=0`, `NXRT_VK_SHARED_VOLATILE=0|1` (default on except on
 NVIDIA's driver), `NXRT_VK_TBUF_TYPED=0|1|2`, `NXRT_VK_SHADOW_LAZY=0`, `NXRT_VK_WB_GPU=0`, `NXRT_VK_VALIDATION=1` (Vulkan validation
-layers, slow). The runtime writes everything it does to `Orbitals.log` beside the executable.
+layers, slow), `NXRT_VK_DCC_LIST=0` (no colour compression formats), `NXRT_VK_PASS_BARRIER=1` (a barrier at every render pass). The runtime writes everything it does to `Orbitals.log` beside the executable.
 
 ## Reporting a problem
 
