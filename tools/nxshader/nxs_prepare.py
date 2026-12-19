@@ -138,7 +138,7 @@ def translate(pair_dirs, cache, work, chain, workers, xlate, dotnet):
     todo = sorted(k for k in pairs if k not in cached)
     counts = {'discovered': len(pairs), 'cached': len(pairs) - len(todo), 'translated': 0, 'failed': 0}
     emit('translate', **counts, todo=len(todo), workers=workers)
-    base = os.path.join(work, chain)
+    base = C.long_path(os.path.join(work, chain))   # shard caches nest deep: past MAX_PATH in a long install folder
     shards = []
     for i in range(workers):
         keys = todo[i::workers]

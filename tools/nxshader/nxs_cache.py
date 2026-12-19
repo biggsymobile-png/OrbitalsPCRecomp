@@ -62,6 +62,15 @@ def prewarm_lock(root):
         yield
 
 
+
+def long_path(path):
+    """On Windows, the extended-length form of path, so cache files deep inside a long install folder work past MAX_PATH (260)."""
+    if os.name != 'nt' or not path: return path
+    path = os.path.abspath(path)
+    if path.startswith('\\\\?\\'): return path
+    if path.startswith('\\\\'): return '\\\\?\\UNC\\' + path[2:]
+    return '\\\\?\\' + path
+
 def atomic_write(path, data):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     tmp = path + '.tmp-%d' % os.getpid()
@@ -77,6 +86,7 @@ def atomic_write(path, data):
 
 class Cache:
     def __init__(self, root):
+        root = long_path(root)
         self.root = root
         os.makedirs(root, exist_ok=True)
         lp = os.path.join(root, 'LAYOUT')
